@@ -648,11 +648,11 @@ function base64ToPdfBlob(value){
 }
 function pdfBlobIsUsable(blob){
  if(!blob||typeof blob.size!=='number'||blob.size<8)return false;
- return blob.slice(0,1024).text().then(text=>/%PDF-\\d\\.\\d/.test(text));
+ return blob.slice(0,1024).text().then(text=>text.startsWith('%PDF-'));
 }
 async function findCloudPdfForCleanup(meta,cloud){
  const id=String(meta.id||''),userId=cloud.user.id,projectId=String(meta.projectId||''),folder=userId+'/'+projectId;
- const raw=String(meta.storagePath||'').replace(/^\\/+|\\/+$/g,'');
+ let raw=String(meta.storagePath||'');while(raw.startsWith('/'))raw=raw.slice(1);while(raw.endsWith('/'))raw=raw.slice(0,-1);
  const normalized=raw.startsWith('field-pdfs/')?raw.slice('field-pdfs/'.length):raw;
  const candidates=[...new Set([normalized,folder+'/'+id+'.pdf',folder+'/'+id,folder+'/'+id+'.pdf#'+(meta.fileName||''),folder+'/'+id+'#'+(meta.fileName||'')].filter(Boolean))];
  const tried=new Set(),badPaths=[];
@@ -668,7 +668,7 @@ async function findCloudPdfForCleanup(meta,cloud){
   throw Error('PDF保存先を検査できません：'+path+'／'+message);
  };
  for(const path of candidates){const found=await tryPath(path);if(found)return{...found,badPaths};}
- const queue=[{path:folder,depth:0}],visited=new Set();
+ const queue=[{path:'',depth:0}],visited=new Set();
  while(queue.length){
   const current=queue.shift();if(visited.has(current.path)||current.depth>4)continue;visited.add(current.path);
   let offset=0;
@@ -677,7 +677,7 @@ async function findCloudPdfForCleanup(meta,cloud){
    if(page.error)throw Error('PDF保存フォルダを確認できません：'+page.error.message);
    const entries=page.data||[];
    for(const item of entries){
-    const path=current.path+'/'+item.name;
+    const path=current.path?current.path+'/'+item.name:item.name;
     if(item.id===null){queue.push({path,depth:current.depth+1});continue;}
     if(item.name===id+'.pdf'||item.name===id||item.name.startsWith(id+'.pdf#')||item.name.startsWith(id+'#')){
      const found=await tryPath(path);if(found)return{...found,badPaths};
