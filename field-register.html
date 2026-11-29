@@ -1316,16 +1316,27 @@ window.downloadSavedPdf=async function(id){
 window.deleteSavedPdf=async function(id){
  const meta=(db.pdfs||[]).find(x=>x.id===id);if(!meta)return alert('PDF情報が見つかりません');
  if(!confirm('「'+meta.fileName+'」を削除しますか？\\n削除すると、この現場の共有データからも削除されます。'))return;
+ const original=cloneFieldData(db);
  try{
-  if(meta.storagePath){
-   const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('クラウドログインを確認できません。削除は実行していません。');
-   const {error}=await cloud.client.storage.from('field-pdfs').remove([meta.storagePath]);if(error)throw error;
+  if(!fieldCloudReady)throw Error('端末とクラウドの同期状態を確認できません。安全のため削除していません。');
+  // 先に管理情報の削除をクラウドへ確定し、参照が残ったまま実ファイルだけ消える状態を防ぐ。
+  db.pdfs=db.pdfs.filter(x=>x.id!==id);await save();await syncFieldCloud('写真PDF削除の管理情報を先に同期');
+  if(localStorage.getItem(FIELD_PENDING_KEY)==='1'){
+   db=original;await save();
+   throw Error('削除記録をクラウドへ確定できなかったため、PDF実ファイルは削除していません。再試行してください。');
   }
-  const d=await openPdfDb();
-  await new Promise((resolve,reject)=>{const tx=d.transaction('pdfs','readwrite');tx.objectStore('pdfs').delete(id);tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error)});
-  db.pdfs=db.pdfs.filter(x=>x.id!==id);await save();renderProjectPdfs();
-  $('pdfSaveStatus').textContent='写真PDFを削除しました。';
- }catch(e){alert('PDFを削除できませんでした：'+(e.message||e));}
+  let cloudCleanupWarning='';
+  if(meta.storagePath){
+   const cloud=window.KoujiCloud;
+   if(!cloud?.ready)cloudCleanupWarning='クラウド実ファイルの削除は未完了です（ログインを確認してください）。';
+   else{
+    const {error}=await cloud.client.storage.from('field-pdfs').remove([meta.storagePath]);
+    if(error)cloudCleanupWarning='管理情報は削除済みですが、クラウド実ファイルの後片付けに失敗しました：'+error.message;
+   }
+  }
+  try{await removePdfBlobRecord(id);}catch(e){cloudCleanupWarning+=(cloudCleanupWarning?'\\n':'')+'端末内の実ファイルの後片付けに失敗しました：'+(e.message||e);}
+  renderProjectPdfs();$('pdfSaveStatus').textContent=cloudCleanupWarning||'写真PDFを削除しました。';
+ }catch(e){if(JSON.stringify(db)!==JSON.stringify(original)){db=original;try{await save()}catch(restoreError){console.error('PDF metadata rollback failed',restoreError);}}alert('PDFを削除できませんでした：'+(e.message||e));}
 };
 window.openSavedPdf=async function(id){
  try{
