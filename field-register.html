@@ -740,7 +740,7 @@ async function cleanupUnusablePdfMetadata(ids){
 async function collectPdfBackupFiles(){
  const files=[],missing=[],cloud=window.KoujiCloud;
  for(const meta of (db.pdfs||[])){
-  let record=await getPdfRecord(meta.id),blob=record?.blob||null;const tried=[];
+  let record=await getPdfRecord(meta.id),blob=await pdfBlobIsUsable(record?.blob)?record.blob:null;const tried=[];
   if(!blob&&cloud?.ready){
    const userId=cloud.user.id,projectId=meta.projectId,id=String(meta.id||'');
    const raw=String(meta.storagePath||'').replace(/^\/+|\/+$/g,'');
@@ -749,7 +749,7 @@ async function collectPdfBackupFiles(){
    const candidates=[...new Set([normalized,folder+'/'+id+'.pdf',folder+'/'+id,folder+'/'+id+'.pdf#'+(meta.fileName||''),folder+'/'+id+'#'+(meta.fileName||'')].filter(Boolean))];
    for(const path of candidates){
     tried.push(path);const result=await cloud.client.storage.from('field-pdfs').download(path);
-    if(!result.error&&result.data){blob=result.data;meta.storagePath=path;break;}
+    if(!result.error&&result.data){if(await pdfBlobIsUsable(result.data)){blob=result.data;meta.storagePath=path;break;}}
     const message=String(result.error?.message||result.error||'');
     if(!/object not found|not found|404/i.test(message))throw Error('写真PDF「'+(meta.fileName||meta.id)+'」の取得に失敗しました。保存先：'+path+'／'+message);
    }
@@ -762,7 +762,7 @@ async function collectPdfBackupFiles(){
     for(const item of matches){
      const path=folder+'/'+item.name;tried.push(path);
      const result=await cloud.client.storage.from('field-pdfs').download(path);
-     if(!result.error&&result.data){blob=result.data;meta.storagePath=path;break;}
+     if(!result.error&&result.data){if(await pdfBlobIsUsable(result.data)){blob=result.data;meta.storagePath=path;break;}}
      const message=String(result.error?.message||result.error||'');
      if(!/object not found|not found|404/i.test(message))throw Error('写真PDF「'+(meta.fileName||meta.id)+'」の取得に失敗しました。保存先：'+path+'／'+message);
     }
@@ -783,7 +783,7 @@ async function collectPdfBackupFiles(){
        if(item.name===id+'.pdf'||item.name===id||item.name.startsWith(id+'.pdf#')||item.name.startsWith(id+'#')){
         const path=current.path?current.path+'/'+item.name:item.name;tried.push(path);
         const result=await cloud.client.storage.from('field-pdfs').download(path);
-        if(!result.error&&result.data){blob=result.data;meta.storagePath=path;break;}
+        if(!result.error&&result.data){if(await pdfBlobIsUsable(result.data)){blob=result.data;meta.storagePath=path;break;}}
         const message=String(result.error?.message||result.error||'');
         if(!/object not found|not found|404/i.test(message))throw Error('写真PDF「'+(meta.fileName||meta.id)+'」の取得に失敗しました。保存先：'+path+'／'+message);
        }
