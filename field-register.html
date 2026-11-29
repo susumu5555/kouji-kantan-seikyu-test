@@ -154,7 +154,7 @@ body:has(#schedule:not(.hidden)) header .header-inner{max-width:none}
 .storage-panel{max-width:760px;margin:18px auto}.storage-status{font-weight:750;margin:12px 0}.storage-meter{height:18px;border-radius:20px;background:#e8edf1;overflow:hidden}.storage-meter-fill{height:100%;width:0;background:#29965b;transition:width .2s}.storage-meter-fill.warn{background:#e2a12b}.storage-meter-fill.danger{background:#d64a42}.storage-numbers{display:flex;justify-content:space-between;align-items:center;margin:9px 0 16px}.storage-numbers strong{font-size:24px}.storage-details{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:16px 0}.storage-details>div{background:#f3f6f8;border-radius:10px;padding:12px}.storage-details span{display:block;font-size:11px;color:#66747d}.storage-details strong{display:block;margin-top:5px;font-size:15px}.storage-warning{padding:12px;border-radius:10px;margin:12px 0;font-weight:750;background:#fff3d9;color:#855000;border:1px solid #f0ce83}.storage-warning.danger{background:#fff0ef;color:#a3342b;border-color:#f0b7b2}@media(max-width:560px){.storage-details{grid-template-columns:1fr}.storage-numbers strong{font-size:20px}}
 </style></head>
 <body>
-<header><div class="header-inner"><h1>工事管理アプリ</h1><div class="header-actions"><span class="build-version">開発版 v238</span><a class="home-button" href="./" aria-label="ホームに戻る">← ホームに戻る</a></div></div></header>
+<header><div class="header-inner"><h1>工事管理アプリ</h1><div class="header-actions"><span class="build-version">開発版 v239</span><a class="home-button" href="./" aria-label="ホームに戻る">← ホームに戻る</a></div></div></header>
 <main>
 <section id="syncDiagnostics" class="panel hidden" style="border-color:#8aa9bf;background:#f8fbfd"><h2>同期診断</h2><div id="syncDiagnosticsContent" class="small">クラウド情報を確認しています…</div><div class="actions" style="margin-top:12px"><button type="button" class="secondary" id="manualFieldSyncButton">今すぐクラウド同期</button><button type="button" class="secondary" id="compareFieldDataButton" style="margin-left:8px">端末・クラウドの差分を確認</button></div><div id="fieldCompareResult" class="small" style="margin-top:12px;white-space:pre-wrap"></div></section>
 <section id="register" class="page hidden">
@@ -289,6 +289,9 @@ let fieldSyncDiagnostics={status:'確認中',localRevision:0,cloudRevision:null,
 const fieldDataCounts=data=>({projects:Array.isArray(data?.projects)?data.projects.length:0,visits:Array.isArray(data?.visits)?data.visits.length:0,dimensions:Array.isArray(data?.dimensions)?data.dimensions.length:0,schedules:Array.isArray(data?.schedules)?data.schedules.length:0,pdfs:Array.isArray(data?.pdfs)?data.pdfs.length:0});
 function renderFieldSyncDiagnostics(){const el=document.getElementById('syncDiagnosticsContent');if(!el)return;const syncButton=document.getElementById('manualFieldSyncButton');if(syncButton){const blocked=!fieldCloudReady;syncButton.disabled=blocked;syncButton.textContent=blocked?'同期保留中（データ確認が必要）':'今すぐクラウド同期';syncButton.title=blocked?'端末とクラウドの更新差があるため、安全確認まで同期を停止しています。':'';}const d=fieldSyncDiagnostics;const fmt=x=>x?'現場 '+x.projects+'件／訪問 '+x.visits+'件／寸法 '+x.dimensions+'件／予定 '+x.schedules+'件／PDF '+x.pdfs+'件':'未取得';const stamp=localStorage.getItem('koujiFieldLastSyncAt_v1');const stampText=stamp?'\n最終同期成功：'+new Date(Number(stamp)).toLocaleString('ja-JP'):'\n最終同期成功：まだありません';el.textContent='状態：'+d.status+'\n端末：revision '+d.localRevision+'\n'+fmt(d.localCounts)+'\nクラウド：revision '+(d.cloudRevision===null?'未取得':d.cloudRevision)+'\n'+fmt(d.cloudCounts)+stampText+(d.backupKey?'\n端末データ退避先：'+d.backupKey:'');}
 const cloneFieldData=value=>JSON.parse(JSON.stringify(value));
+// オブジェクトのキー順に左右されない比較。配列の順序と実際の値は維持する。
+function stableFieldJson(value){if(Array.isArray(value))return '['+value.map(stableFieldJson).join(',')+']';if(value&&typeof value==='object'){return '{'+Object.keys(value).sort().map(k=>JSON.stringify(k)+':'+stableFieldJson(value[k])).join(',')+'}';}return JSON.stringify(value);}
+function sameFieldValue(a,b){return stableFieldJson(a)===stableFieldJson(b);}
 function projectRegistrationDateKey(project){
  const date=new Date(project.createdAt||Date.now());
  const local=new Date(date.getTime()-date.getTimezoneOffset()*60000);
@@ -328,7 +331,7 @@ function rebaseFieldChanges(base,local,remote){
    if(!item?.id)continue;
    const old=beforeMap.get(item.id);
    if(!old){if(!latestMap.has(item.id)){latestMap.set(item.id,item);order.push(item.id);}continue;}
-   const changed=Object.keys(item).filter(k=>JSON.stringify(item[k])!==JSON.stringify(old[k]));
+   const changed=Object.keys(item).filter(k=>!sameFieldValue(item[k],old[k]));
    if(!changed.length)continue;
    const current=latestMap.get(item.id)||{};
    const next={...current};
@@ -370,11 +373,11 @@ document.getElementById('compareFieldDataButton')?.addEventListener('click',asyn
    let onlyLocal=0,onlyCloud=0,different=0;
    for(const [id,item] of lm){
     if(!rm.has(id))onlyLocal++;
-    else if(JSON.stringify(item)!==JSON.stringify(rm.get(id))){
+    else if(!sameFieldValue(item,rm.get(id))){
      different++;
      if(keyName==='projects'){
       const other=rm.get(id),label=item.name||item.projectName||item.customerName||item.clientName||'名称未設定';
-      const keys=[...new Set([...Object.keys(item),...Object.keys(other)])].filter(k=>JSON.stringify(item[k])!==JSON.stringify(other[k]));
+      const keys=[...new Set([...Object.keys(item),...Object.keys(other)])].filter(k=>!sameFieldValue(item[k],other[k]));
       const safe=v=>{if(v===undefined)return '（未設定）';if(v===null)return 'null';const t=typeof v==='object'?JSON.stringify(v):String(v);return t.length>100?t.slice(0,100)+'…':t;};
       lines.push('【内容が異なる現場】'+label+'（ID '+id+'）');
       for(const k of keys.slice(0,20))lines.push('  '+k+'：端末「'+safe(item[k])+'」／クラウド「'+safe(other[k])+'」');
@@ -387,7 +390,7 @@ document.getElementById('compareFieldDataButton')?.addEventListener('click',asyn
   }
   const localRevision=Number(localStorage.getItem('koujiFieldCloudRevision_v1')||0);
   const normalizePayload=value=>{const out={};Object.keys(value||{}).sort().forEach(k=>{const v=value[k];if(v&&typeof v==='object'&&!Array.isArray(v))out[k]=normalizePayload(v);else out[k]=v;});return out;};
-  const completePayloadSame=allSame&&JSON.stringify(normalizePayload(local))===JSON.stringify(normalizePayload(remote));
+  const completePayloadSame=allSame&&sameFieldValue(normalizePayload(local),normalizePayload(remote));
   if(completePayloadSame&&localRevision<=Number(data.revision)){
    fieldCloudRevision=Number(data.revision);fieldCloudBaseData=cloneFieldData(remote);fieldCloudReady=true;
    localStorage.setItem('koujiFieldCloudRevision_v1',String(data.revision));
@@ -422,7 +425,7 @@ async function mergeFieldDataSafely(){
    for(const item of a){
     if(!item||item.id==null)throw Error(k+'にIDのないデータがあるため停止しました');
     const id=String(item.id),old=map.get(id);
-    if(old&&JSON.stringify(old)!==JSON.stringify(item))conflicts.push(k+'/'+id);
+    if(old&&!sameFieldValue(old,item))conflicts.push(k+'/'+id);
     else if(!old)map.set(id,item);
    }
    merged[k]=Array.from(map.values());
@@ -482,9 +485,9 @@ async function syncFieldCloud(reason='同期'){
  try{
   await fieldCloudQueue.catch(()=>{});
   const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('クラウド認証が切れています');
-  const localSnapshot=cloneFieldData(db),snapshotText=JSON.stringify(localSnapshot);
+  const localSnapshot=cloneFieldData(db),snapshotText=stableFieldJson(localSnapshot);
   const baseText=localStorage.getItem(FIELD_BASE_KEY),baseAtStart=baseText?JSON.parse(baseText):cloneFieldData(fieldCloudBaseData||localSnapshot);
-  if(reason==='30分後の定期同期'&&localStorage.getItem(FIELD_FIRST_SYNC_OK_KEY)==='1'&&JSON.stringify(localSnapshot)===JSON.stringify(baseAtStart)){
+  if(reason==='30分後の定期同期'&&localStorage.getItem(FIELD_FIRST_SYNC_OK_KEY)==='1'&&sameFieldValue(localSnapshot,baseAtStart)){
    localStorage.removeItem(FIELD_PENDING_KEY);localStorage.removeItem(FIELD_BASE_KEY);localStorage.removeItem(FIELD_FIRST_SYNC_OK_KEY);
    fieldSyncTimers.forEach(clearTimeout);fieldSyncTimers=[];fieldSyncWindowStarted=false;
    updateFieldSyncState('クラウド同期済み（8分後・30分後の確認完了）');
@@ -496,7 +499,7 @@ async function syncFieldCloud(reason='同期'){
    if(!error){
     const row=Array.isArray(result)?result[0]:result;if(!row?.revision)throw Error('クラウド保存結果を確認できません');
     fieldCloudRevision=Number(row.revision);fieldCloudBaseData=cloneFieldData(payload);localStorage.setItem('koujiFieldCloudRevision_v1',String(fieldCloudRevision));localStorage.setItem('koujiFieldLastSyncAt_v1',String(Date.now()));fieldSyncDiagnostics.cloudRevision=fieldCloudRevision;fieldSyncDiagnostics.cloudCounts=fieldDataCounts(payload);
-    if(JSON.stringify(db)===snapshotText){
+    if(stableFieldJson(db)===snapshotText){
      localStorage.setItem(key,JSON.stringify(payload));
      if(reason==='8分後の定期同期'){
       localStorage.setItem(FIELD_PENDING_KEY,'1');localStorage.setItem(FIELD_BASE_KEY,JSON.stringify(payload));localStorage.setItem(FIELD_FIRST_SYNC_OK_KEY,'1');
@@ -597,7 +600,7 @@ async function initializeFieldCloud(){
      if(!item||item.id==null){conflicts.push(name+'（IDなし）');continue;}
      const id=String(item.id),existing=byId.get(id);
      if(!existing){byId.set(id,item);rows.push(item);localOnly[name]=(localOnly[name]||0)+1;}
-     else if(JSON.stringify(item)!==JSON.stringify(existing))conflicts.push(name+'/'+id);
+     else if(!sameFieldValue(item,existing))conflicts.push(name+'/'+id);
     }
     merged[name]=rows;
    }
