@@ -1,5 +1,5 @@
 /* Shared authentication gate for the static GitHub Pages apps.
-   Uses only the Supabase Publishable key saved in shared-setup.html.
+   Uses the single canonical Supabase project and Publishable key shared by every device.
    No service-role/secret key is ever used in the browser. */
 (function(){
   'use strict';
@@ -28,7 +28,8 @@
   function show(){gate.style.display='flex'}
   function hide(){gate.style.display='none'}
   const BUILTIN_CONFIG={url:'https://qprwvdizoforkcccpvzz.supabase.co',key:'sb_publishable_KzduNU1SPwvKWWzKT94yIg_4pQ-wzOh'};
-  function getConfig(){try{const saved=JSON.parse(localStorage.getItem(CONFIG_KEY)||'null');return saved&&saved.url&&saved.key?saved:BUILTIN_CONFIG}catch(_){return BUILTIN_CONFIG}}
+  function getConfig(){return BUILTIN_CONFIG}
+  function hasDifferentSavedConfig(){try{const saved=JSON.parse(localStorage.getItem(CONFIG_KEY)||'null');return Boolean(saved?.url&&saved?.key&&(saved.url!==BUILTIN_CONFIG.url||saved.key!==BUILTIN_CONFIG.key))}catch(_){return true}}
   async function loadSdk(){
     if(window.supabase?.createClient)return;
     await new Promise((resolve,reject)=>{const s=document.createElement('script');s.src='https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2';s.onload=resolve;s.onerror=()=>reject(new Error('Supabaseライブラリを読み込めません。通信を確認してください。'));document.head.appendChild(s)});
@@ -53,7 +54,7 @@
     try{
       const c=getConfig();
       if(!c||!c.url||!c.key){$('kouji-auth-config').textContent='Supabase接続設定がありません。ホーム画面の「共有設定」で設定してください。';status('接続設定が必要です。',true);return}
-      $('kouji-auth-config').textContent='接続先：'+c.url;
+      $('kouji-auth-config').textContent='全端末共通の接続先：'+c.url+(hasDifferentSavedConfig()?'\nこのブラウザーに旧接続設定が残っていますが、共通接続先を優先しています。':'');
       await loadSdk();
       client=window.supabase.createClient(c.url,c.key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
       try{if(await verifySession())return;status('メールアドレスとパスワードでログインしてください。')}catch(e){status('メンバー確認：'+e.message,true)}
