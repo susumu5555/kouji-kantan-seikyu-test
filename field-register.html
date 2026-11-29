@@ -1081,6 +1081,7 @@ window.toggleCompleted=function(pid){
   Object.assign(project,{completed:false,completedAt:null,completedDate:null});
   save().then(()=>{
    projectListMode='completed';localStorage.setItem('koujiFieldProjectListMode_v1','completed');projectPage=1;history.replaceState(null,'',location.pathname+'?page=cases&list=completed');render();
+   if(localStorage.getItem(FIELD_PENDING_KEY)==='1')alert('未完了に戻す変更はこの端末に保存しましたが、クラウド同期は保留中です。通信状態を確認してください。');
   }).catch(error=>{db=before;localStorage.setItem(key,JSON.stringify(before));alert('端末に保存できなかったため、状態を変更できませんでした。\n'+(error.message||error));});
   return;
  }
@@ -1107,7 +1108,9 @@ window.toggleCompleted=function(pid){
   try{
    Object.assign(project,{completed:true,completedDate:date,completedAt:new Date(y,m-1,d,12,0,0).toISOString()});
    await save();
+   const syncPending=localStorage.getItem(FIELD_PENDING_KEY)==='1';
    projectListMode='open';localStorage.setItem('koujiFieldProjectListMode_v1','open');projectPage=1;history.replaceState(null,'',location.pathname+'?page=cases&list=open');modal.remove();render();
+   if(syncPending)alert('工事完了の変更はこの端末に保存しましたが、クラウド同期は保留中です。通信状態を確認してください。別端末への反映は同期完了後です。');
   }catch(error){
    db=before;localStorage.setItem(key,JSON.stringify(before));button.disabled=false;
    alert('端末に保存できなかったため、工事完了に変更できませんでした。\\n'+(error.message||error));
@@ -1162,27 +1165,37 @@ window.deleteProject=async function(projectId){
  try{
   const pdfs=(db.pdfs||[]).filter(x=>x.projectId===projectId);
   const paths=pdfs.map(x=>x.storagePath).filter(Boolean);
-  if(paths.length){
-   const cloud=window.KoujiCloud;
-   if(!cloud?.ready)throw Error('クラウド認証を確認できません。写真PDFを含む削除は実行していません。');
-   const {error}=await cloud.client.storage.from('field-pdfs').remove(paths);
-   if(error)throw error;
-  }
+  // 先に現場と関連PDFの管理情報を削除し、クラウドへの反映を確認する。
+  // 同期が保留中なら、写真PDFの実ファイルには触れずに保持する。
   const before=cloneFieldData(db);
   db.projects=db.projects.filter(x=>x.id!==projectId);
   for(const keyName of ['visits','dimensions','schedules','pdfs'])db[keyName]=(db[keyName]||[]).filter(x=>x.projectId!==projectId);
-  try{
-   const d=await openPdfDb();
-   await new Promise((resolve,reject)=>{const tx=d.transaction('pdfs','readwrite');const store=tx.objectStore('pdfs');pdfs.forEach(x=>store.delete(x.id));tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});
-  }catch(e){console.error('Local PDF cleanup failed',e);}
   await save();
-  await syncFieldCloud('現場削除の即時同期');
+  for(let attempt=0;attempt<6&&localStorage.getItem(FIELD_PENDING_KEY)==='1';attempt++){
+   await syncFieldCloud('現場削除の管理情報を先に同期');
+   if(localStorage.getItem(FIELD_PENDING_KEY)==='1')await new Promise(resolve=>setTimeout(resolve,700));
+  }
   projectPage=1;render();
   if(localStorage.getItem(FIELD_PENDING_KEY)==='1'){
-   alert('現場をこの端末から削除しました。クラウドへの同期は保留中です。通信状態を確認して、同期完了後に別端末でも削除されたことを確認してください。');
-  }else{
-   alert('現場と関連データを削除し、クラウドへの同期を完了しました。');
+   alert('現場と関連情報はこの端末から削除しましたが、クラウド同期は保留中です。写真PDFの実ファイルは削除せず保持しています。通信状態を確認し、同期完了後に別端末でも確認してください。');
+   return;
   }
+  let cleanupWarning='';
+  if(paths.length){
+   const cloud=window.KoujiCloud;
+   if(!cloud?.ready)cleanupWarning='クラウド写真PDFの実ファイルは未削除です（ログイン状態を確認してください）。';
+   else{
+    const {error}=await cloud.client.storage.from('field-pdfs').remove(paths);
+    if(error)cleanupWarning='クラウド写真PDFの一部を削除できませんでした：'+(error.message||String(error));
+   }
+  }
+  try{
+   const d=await openPdfDb();
+   await new Promise((resolve,reject)=>{const tx=d.transaction('pdfs','readwrite');const store=tx.objectStore('pdfs');pdfs.forEach(x=>store.delete(x.id));tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error||Error('端末内PDFの削除に失敗'));tx.onabort=()=>reject(tx.error||Error('端末内PDFの削除が中断'));});
+  }catch(e){cleanupWarning+=(cleanupWarning?'\n':'')+'端末内PDFの整理が未完了です：'+(e.message||String(e));}
+  if(cleanupWarning)alert('現場と関連データのクラウド同期は完了しました。ただしPDF実ファイルの整理に一部未完了があります。\n'+cleanupWarning);
+  else alert('現場と関連データを削除し、クラウドへの同期を完了しました。');
+ }
  }catch(e){
   if(button){button.disabled=false;button.textContent='現場を削除';}
   alert('現場を削除できませんでした。データは変更していません。\\n'+(e.message||e));
