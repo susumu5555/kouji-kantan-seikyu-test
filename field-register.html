@@ -1195,7 +1195,6 @@ window.deleteProject=async function(projectId){
   }catch(e){cleanupWarning+=(cleanupWarning?'\n':'')+'端末内PDFの整理が未完了です：'+(e.message||String(e));}
   if(cleanupWarning)alert('現場と関連データのクラウド同期は完了しました。ただしPDF実ファイルの整理に一部未完了があります。\n'+cleanupWarning);
   else alert('現場と関連データを削除し、クラウドへの同期を完了しました。');
- }
  }catch(e){
   if(button){button.disabled=false;button.textContent='現場を削除';}
   alert('現場を削除できませんでした。データは変更していません。\\n'+(e.message||e));
