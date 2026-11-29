@@ -90,7 +90,7 @@ let data=load();let cart=[];let activeJob=null;let selectedCorporationId='';
 function normalizeData(d){d=d||{items:defaultItems,settings:{tax:10,company:'',companyAddress:'',companyPhone:'',companyEmail:'',invoiceNumber:'',estimateSubject:'工事のお見積り',invoiceSubject:'工事代'},jobs:[]};if(!Array.isArray(d.items)||!Array.isArray(d.jobs)||(d.settings!==undefined&&(!d.settings||typeof d.settings!=='object'||Array.isArray(d.settings)))||(d.corporations!==undefined&&!Array.isArray(d.corporations)))throw Error('保存データの構造が正しくありません。元データを保持したまま起動を中止しました。暗号化バックアップからの復元を確認してください。');if(d.items.some(x=>!x||typeof x!=='object'||Array.isArray(x))||d.jobs.some(x=>!x||typeof x!=='object'||Array.isArray(x))||(d.corporations||[]).some(x=>!x||typeof x!=='object'||Array.isArray(x)))throw Error('保存データに不正な項目があります。データを自動削除せず、元データを保持しました。バックアップを確認してください。');d.settings=d.settings||{tax:10,company:'',companyAddress:'',companyPhone:'',companyEmail:'',invoiceNumber:''};d.settings.companyEmail=d.settings.companyEmail||'';d.settings.invoiceNumber=d.settings.invoiceNumber||'';d.settings.estimateSubject=d.settings.estimateSubject||'工事のお見積り';d.settings.invoiceSubject=d.settings.invoiceSubject||'工事代';d.corporations=d.corporations||[];d.jobs.forEach(j=>{let c=j.customer;if(c&&c.type==='法人'&&c.name&&!d.corporations.some(x=>x.name===c.name&&x.address===c.address)){d.corporations.push({id:'corp_'+(j.id||Date.now()),...c})}});return applySampleCatalog(d)}
 function load(){let d;try{d=JSON.parse(localStorage.getItem('koujiAppData'))}catch(e){}return normalizeData(d)}
 let storageKey=null,persistQueue=Promise.resolve();
-let invoiceCloudRevision=null,invoiceCloudBusy=Promise.resolve(),invoiceCloudReady=false,invoiceCloudConflict=null,invoiceCloudBaseData=null,invoiceLocalSavePending=false,invoiceRemotePending=false,invoiceRemoteChannel=null,invoiceRemotePoll=null,invoiceRemoteCheckBusy=false;let invoiceRetryTimer=null,invoiceRetryAttempt=0;
+let invoiceCloudRevision=null,invoiceCloudBusy=Promise.resolve(),invoiceCloudReady=false,invoiceCloudConflict=null,invoiceCloudBaseData=null,invoiceLocalSavePending=false,invoiceRemotePending=false,invoiceRemoteChannel=null,invoiceRemotePoll=null,invoiceRemoteCheckBusy=false;let invoiceRetryTimer=null,invoiceRetryAttempt=0,invoiceRetryInProgress=false;
 const INVOICE_BASE_KEY='koujiInvoiceCloudBase_v1';
 const invoiceJsonEqual=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
 function mergeInvoiceNode(base,local,remote,path,conflicts){
@@ -126,7 +126,7 @@ function scheduleInvoiceCloudRetry(){
  if(invoiceRetryTimer||!invoiceCloudReady||!invoiceLocalSavePending)return;
  const delays=[5000,15000,30000,60000],delay=delays[Math.min(invoiceRetryAttempt,delays.length-1)];
  invoiceRetryAttempt++;
- invoiceRetryTimer=setTimeout(()=>{invoiceRetryTimer=null;persist().catch(()=>{});},delay);
+ invoiceRetryTimer=setTimeout(()=>{invoiceRetryTimer=null;invoiceRetryInProgress=true;persist().catch(()=>{}).finally(()=>{invoiceRetryInProgress=false});},delay);
 }
 function clearInvoiceCloudRetry(){
  if(invoiceRetryTimer){clearTimeout(invoiceRetryTimer);invoiceRetryTimer=null;}
@@ -166,7 +166,7 @@ function persist(){
    invoiceCloudRevision=Number(latest.data.revision);invoiceCloudBaseData=normalizeData(latest.data.payload);localStorage.setItem(INVOICE_BASE_KEY,JSON.stringify(invoiceCloudBaseData));
   }
   throw Error('他端末の更新が続いているため保存を保留しました。');
- }).catch(err=>{console.error('Cloud save failed',err);invoiceLocalSavePending=true;if(invoiceCloudReady)scheduleInvoiceCloudRetry();if(!invoiceCloudConflict)alert('端末には保存しましたが、クラウド同期を完了できませんでした。端末データは保持しています。\\n'+(err.message||err));throw err;});
+ }).catch(err=>{console.error('Cloud save failed',err);invoiceLocalSavePending=true;if(invoiceCloudReady)scheduleInvoiceCloudRetry();if(!invoiceCloudConflict&&!invoiceRetryInProgress)alert('端末には保存しましたが、クラウド同期を完了できませんでした。端末データは保持しています。\\n'+(err.message||err));throw err;});
  return invoiceCloudBusy;
 }
 async function initializeInvoiceCloud(){
