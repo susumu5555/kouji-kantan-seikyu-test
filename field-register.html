@@ -1125,7 +1125,7 @@ window.openProjectEstimate=function(projectId){
  const project=(db.projects||[]).find(x=>String(x.id)===String(projectId));
  if(!project){alert('現場情報が見つかりません。現場一覧を更新してください。');return;}
  try{
-  const payload={mode:'create',projectId:String(project.id),projectListMode:projectListMode==='completed'?'completed':'open',customerName:String(project.customer||''),address:String(project.address||''),phone:String(project.phone||'')};
+  const payload={mode:'create',projectId:String(project.id),projectListMode:projectListMode==='completed'?'completed':'open',projectName:String(project.name||''),customerName:String(project.customer||''),address:String(project.address||''),phone:String(project.phone||'')};
   const serialized=JSON.stringify(payload);sessionStorage.setItem('koujiEstimatePrefill_v1',serialized);
   if(sessionStorage.getItem('koujiEstimatePrefill_v1')!==serialized)throw Error('見積情報の受け渡しを確認できません');
   location.href='./invoice.html';
