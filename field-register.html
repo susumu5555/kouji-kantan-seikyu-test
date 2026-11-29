@@ -626,10 +626,14 @@ async function checkRemoteFieldUpdates(source='定期確認'){
 }
 function startFieldRemoteUpdates(){
  const cloud=window.KoujiCloud;if(!cloud?.ready||!fieldCloudReady)return;
- if(!fieldRemotePoll)fieldRemotePoll=setInterval(()=>checkRemoteFieldUpdates('30秒ごとの確認'),30000);
+ if(!fieldRemotePoll)fieldRemotePoll=setInterval(()=>checkRemoteFieldUpdates('15秒ごとの確認'),15000);
  if(!fieldRemoteChannel&&cloud.client?.channel){
   fieldRemoteChannel=cloud.client.channel('field-data-live-'+Math.random().toString(36).slice(2));
-  fieldRemoteChannel.on('postgres_changes',{event:'UPDATE',schema:'public',table:'shared_documents',filter:'document_key=eq.field_data'},()=>checkRemoteFieldUpdates('リアルタイム通知')).subscribe();
+  fieldRemoteChannel.on('postgres_changes',{event:'UPDATE',schema:'public',table:'shared_documents',filter:'document_key=eq.field_data'},()=>checkRemoteFieldUpdates('リアルタイム通知')).subscribe(status=>{
+   if(status==='SUBSCRIBED')checkRemoteFieldUpdates('リアルタイム再接続');
+   if(status==='CHANNEL_ERROR'||status==='TIMED_OUT')fieldSyncDiagnostics.status='リアルタイム接続が不安定です。定期確認で同期を継続します';
+   renderFieldSyncDiagnostics();
+  });
  }
 }
 
