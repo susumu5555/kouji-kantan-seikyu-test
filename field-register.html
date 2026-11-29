@@ -602,7 +602,7 @@ async function collectPdfBackupFiles(){
   let record=await getPdfRecord(meta.id),blob=record?.blob||null;const tried=[];
   if(!blob&&cloud?.ready){
    const canonical=cloud.user.id+'/'+meta.projectId+'/'+meta.id+'.pdf';
-   const raw=String(meta.storagePath||'').replace(/^\\/+|\\/+$/g,'');
+   const raw=String(meta.storagePath||'').replace(/^\/+|\/+$/g,'');
    const normalized=raw.startsWith('field-pdfs/')?raw.slice('field-pdfs/'.length):raw;
    for(const path of [...new Set([normalized,canonical].filter(Boolean))]){
     tried.push(path);const result=await cloud.client.storage.from('field-pdfs').download(path);
