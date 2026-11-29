@@ -4,29 +4,25 @@ self.addEventListener('install', event => event.waitUntil(caches.open(CACHE_NAME
 self.addEventListener('activate', event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('kouji-kantan-pwa-') && k !== CACHE_NAME).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', event => {
  if (event.request.method !== 'GET') return;
- event.respondWith(caches.open(CACHE_NAME).then(async cache => {
-  const isPage = event.request.mode === 'navigate' || new URL(event.request.url).pathname.endsWith('/index.html') || new URL(event.request.url).pathname.endsWith('/kouji-kantan-seikyu-test/');
-  const requestUrl = new URL(event.request.url);
-  const isAppScript = requestUrl.origin === self.location.origin && requestUrl.pathname.endsWith('.js');
-  if (isPage || isAppScript) {
-   try {
-    const response = await fetch(event.request, {cache:'no-store'});
-    if (response.ok) await cache.put(event.request, response.clone());
-    return response;
-   } catch (error) {
-    const pageUrl = new URL(event.request.url);
-    const cachedPage = await cache.match(pageUrl.pathname);
-    return cachedPage || (await cache.match('./index.html')) || Response.error();
-   }
-  }
-  const cached = await cache.match(event.request);
-  if (cached) return cached;
+ const requestUrl = new URL(event.request.url);
+ // Supabase / CDN / external API traffic must never enter Cache Storage.
+ // In particular, never serve cached shared_documents GET responses.
+ if (requestUrl.origin !== self.location.origin) return;
+ event.respondWith((async () => {
+  const cache = await caches.open(CACHE_NAME);
   try {
-   const response = await fetch(event.request);
-   if (response.ok) await cache.put(event.request, response.clone());
+   const response = await fetch(event.request, {cache:'no-store'});
+   if (response.ok) {
+    try { await cache.put(event.request, response.clone()); } catch (_) {}
+   }
    return response;
   } catch (error) {
-   return (await cache.match('./index.html')) || Response.error();
+   const cached = await cache.match(event.request);
+   if (cached) return cached;
+   if (event.request.mode === 'navigate') {
+    return (await cache.match(requestUrl.pathname)) || (await cache.match('./index.html')) || Response.error();
+   }
+   return Response.error();
   }
- }));
+ })());
 });
