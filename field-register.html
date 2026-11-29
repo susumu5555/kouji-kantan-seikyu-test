@@ -1071,7 +1071,7 @@ window.deleteProject=async function(projectId){
 window.changeProjectPage=function(delta){projectPage+=delta;renderProjects();window.scrollTo({top:0,behavior:'smooth'});};
 function loadProjectMemo(projectId){
  const project=db.projects.find(x=>x.id===projectId);
-const legacy=(db.dimensions||[]).find(x=>x.projectId===projectId&&x.memoOnly===true);
+ const legacy=(db.dimensions||[]).find(x=>x.projectId===projectId&&x.memoOnly===true);
  const scheduled=(db.schedules||[]).find(x=>x.projectId===projectId&&x.type==='工事');
  const mainText=project?.scheduleContent??scheduled?.content??'';
  const oldMemo=project?.plannedMemo??legacy?.memo??'';
@@ -1097,7 +1097,216 @@ function renderSelectedProject(){
  box.className='item';
  box.innerHTML=`<strong>${esc(p.name)}</strong><div class="sub">現場ID：${esc(p.managementNo||'番号未設定')}<br>顧客名：${esc(p.customer||'未登録')}<br>住所：${esc(p.address||'未登録')}<br>現場担当者：${esc(p.assignee||'未設定')}<br>工事日：${esc(p.workDate?p.workDate.replaceAll('-','/'):'未定')}<br>予定内容：${esc(p.scheduleContent||'未入力')}<br>登録日：${new Date(p.createdAt).toLocaleDateString('ja-JP')}</div>`;
 }
+$('dProject').onchange=()=>{renderSelectedProject();renderDimensions();renderProjectPdfs();loadProjectMemo($('dProject').value);$('pdfSaveStatus').textContent=''};
+function fillProjectSelects(){const id='dProject',old=$(id).value;$(id).innerHTML='<option value="">現場を選択</option>'+db.projects.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');$(id).value=old}
+let memoSaveTimer=null,memoSaveBusy=false;
+async function saveLedgerField(){
+ const projectId=$('dProject').value,project=db.projects.find(x=>x.id===projectId),status=$('scheduleContentSaveStatus');
+ if(!projectId||!project){status.textContent='現場が選択されていないため保存できません。';return;}
+ if(memoSaveBusy){status.textContent='保存処理中です。';return;}
+ memoSaveBusy=true;status.textContent='保存中…';
+ try{
+  const content=$('ledgerScheduleContent').value;project.scheduleContent=content;delete project.plannedMemo;
+  const event=(db.schedules||[]).find(x=>x.projectId===projectId&&x.type==='工事');if(event)event.content=content;
+  db.dimensions=(db.dimensions||[]).filter(x=>!(x.projectId===projectId&&x.memoOnly===true));
+  await save();status.textContent='自動保存しました。';
+ }catch(e){status.textContent='保存できませんでした。通信状態を確認して、もう一度欄から移動してください。';}
+ finally{memoSaveBusy=false;}
+}
+let ledgerDateSaveTimer=null,ledgerDateSaveBusy=false;
+async function saveLedgerScheduleDate(){
+ const projectId=$('dProject').value,project=db.projects.find(x=>x.id===projectId),status=$('ledgerWorkDateStatus');
+ if(!project)return;
+ if(ledgerDateSaveBusy){status.textContent='保存処理中です。';return;}
+ ledgerDateSaveBusy=true;status.textContent='保存中…';
+ try{
+  const undecided=$('ledgerWorkDateUndecided').checked;
+  const date=undecided?'':$('ledgerWorkDate').value;
+  const time=$('ledgerScheduleTime').value;
+  Object.assign(project,{workDate:date,workDateUndecided:undecided,scheduleTime:time});
+  db.schedules=db.schedules||[];
+  let event=db.schedules.find(x=>x.projectId===projectId&&x.type==='工事');
+  if(date){
+   if(event)Object.assign(event,{date,time,content:project.scheduleContent||''});
+   else db.schedules.push({id:id(),createdAt:new Date().toISOString(),projectId,date,time,type:'工事',content:project.scheduleContent||''});
+  }else db.schedules=db.schedules.filter(x=>!(x.projectId===projectId&&x.type==='工事'));
+  await save();
+  renderSelectedProject();
+  status.textContent='工事日・開始時刻を保存しました。';
+ }catch(e){status.textContent='保存できませんでした。通信状態を確認してください。';}
+ finally{ledgerDateSaveBusy=false;}
+}
+function queueLedgerScheduleDateSave(){clearTimeout(ledgerDateSaveTimer);ledgerDateSaveTimer=setTimeout(saveLedgerScheduleDate,250);}
+$('ledgerWorkDateUndecided').addEventListener('change',()=>{$('ledgerWorkDate').disabled=$('ledgerWorkDateUndecided').checked;if($('ledgerWorkDateUndecided').checked)$('ledgerWorkDate').value='';queueLedgerScheduleDateSave();});
+$('ledgerWorkDate').addEventListener('change',queueLedgerScheduleDateSave);
+$('ledgerScheduleTime').addEventListener('change',queueLedgerScheduleDateSave);
+$('ledgerScheduleContent').addEventListener('input',()=>{$('scheduleContentSaveStatus').textContent='未保存の変更があります。入力後、欄から移動してください。';});
+$('ledgerScheduleContent').addEventListener('blur',()=>{clearTimeout(memoSaveTimer);memoSaveTimer=setTimeout(saveLedgerField,250);});
+function renderDimensions(){let selected=$('dProject').value;let a=[...db.dimensions].filter(d=>!selected||d.projectId===selected).sort((x,y)=>(y.date||'').localeCompare(x.date||''));$('dimensionList').innerHTML=a.length?a.map(d=>`<div class="item"><strong>${esc(projectName(d.projectId))}</strong><div class="sub">${esc(d.date)}　${esc(d.label)}：${esc(d.value)} ${esc(d.unit)}<br>${esc(d.memo)}</div></div>`).join(''):'<div class="empty">寸法記録はまだありません。</div>'}
+let calendarMonth=new Date();calendarMonth=new Date(calendarMonth.getFullYear(),calendarMonth.getMonth(),1);
+let selectedCalendarDate=new Date().toISOString().slice(0,10);
+const pad2=n=>String(n).padStart(2,'0');
+const dateKey=d=>d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate());
+function scheduleTypeClass(type){if(type==='工事')return 'type-work';if(type==='現地調査')return 'type-survey';if(type==='修理')return 'type-repair';if(type==='再訪問')return 'type-revisit';return 'type-other';}
+function renderCalendar(){
+ const year=calendarMonth.getFullYear(),month=calendarMonth.getMonth();
+ $('calendarMonth').textContent=year+'年'+(month+1)+'月';
+ const first=new Date(year,month,1),offset=(first.getDay()+6)%7;
+ const start=new Date(year,month,1-offset);
+ const weekdays=['月','火','水','木','金','土','日'];
+ let html=weekdays.map(x=>'<div class="calendar-weekday">'+x+'</div>').join('');
+ for(let i=0;i<42;i++){
+  const d=new Date(start.getFullYear(),start.getMonth(),start.getDate()+i),keyDate=dateKey(d);
+  const dayEvents=db.schedules.filter(x=>x.date===keyDate).sort((a,b)=>(a.time||'').localeCompare(b.time||''));
+  const count=dayEvents.length;
+  const classes=['calendar-day'];
+  if(d.getMonth()!==month)classes.push('other');
+  if(keyDate===dateKey(new Date()))classes.push('today');
+  if(keyDate===selectedCalendarDate)classes.push('selected');
+  if(count)classes.push('has-events');
+  const chips=dayEvents.slice(0,3).map(ev=>'<span class="calendar-event-chip '+scheduleTypeClass(ev.type)+'"><strong>'+esc(ev.time||'時刻未定')+'</strong> '+esc(projectName(ev.projectId))+(ev.content?'｜'+esc(ev.content):'')+'</span>').join('');
+  const more=count>3?'<span class="calendar-more">＋'+(count-3)+'件</span>':'';
+  html+='<button type="button" class="'+classes.join(' ')+'" data-calendar-date="'+keyDate+'"><span class="daynum">'+d.getDate()+'</span>'+chips+more+'</button>';
+ }
+ $('calendarGrid').innerHTML=html;
+ $('calendarGrid').querySelectorAll('[data-calendar-date]').forEach(b=>b.onclick=()=>{selectedCalendarDate=b.dataset.calendarDate;const d=new Date(selectedCalendarDate+'T00:00:00');if(d.getMonth()!==calendarMonth.getMonth()||d.getFullYear()!==calendarMonth.getFullYear())calendarMonth=new Date(d.getFullYear(),d.getMonth(),1);renderCalendar();renderSelectedDay();});
+}
+function renderSelectedDay(){
+ const d=new Date(selectedCalendarDate+'T00:00:00');
+ $('selectedDateHeading').textContent=d.getFullYear()+'年'+(d.getMonth()+1)+'月'+d.getDate()+'日（'+['日','月','火','水','木','金','土'][d.getDay()]+'）の予定';
+ const a=db.schedules.filter(x=>x.date===selectedCalendarDate).sort((x,y)=>(x.time||'').localeCompare(y.time||''));
+ $('selectedDayEvents').innerHTML=a.length?a.map(x=>'<div class="item selected-day-event"><div class="itemtop"><strong>'+esc(x.time||'時刻未設定')+'　'+esc(projectName(x.projectId))+'</strong><span class="event-type '+scheduleTypeClass(x.type)+'">'+esc(x.type)+'</span></div><div class="sub">'+esc(x.content||'内容未入力')+'</div><div class="selected-day-event-actions"><button type="button" class="secondary" data-open-ledger="'+esc(x.projectId)+'">現場を確認</button></div></div>').join(''):'<div class="empty">この日の予定はありません。</div>';
+ $('selectedDayEvents').querySelectorAll('[data-open-ledger]').forEach(button=>button.addEventListener('click',()=>openLedger(button.dataset.openLedger)));
+}
+$('prevMonth').onclick=()=>{calendarMonth=new Date(calendarMonth.getFullYear(),calendarMonth.getMonth()-1,1);renderCalendar()};
+$('nextMonth').onclick=()=>{calendarMonth=new Date(calendarMonth.getFullYear(),calendarMonth.getMonth()+1,1);renderCalendar()};
 
+function renderUndecidedProjects(){
+ const box=$('undecidedProjectsPanel');if(!box)return;
+ const items=(db.projects||[]).filter(p=>!p.completed&&!p.workDate).sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''));
+ box.innerHTML='<div class="undecided-projects-title">⚠ 工事日未定・日付未登録の現場 <span class="undecided-projects-count">'+items.length+'</span></div>'+
+ (items.length?items.map(p=>'<div class="undecided-project-card"><div class="undecided-project-main"><div class="undecided-project-name">'+esc(p.name||'現場名未登録')+'　<span class="small">'+esc(p.managementNo||'ID未設定')+'</span></div><div class="undecided-project-meta">'+esc(p.customer||'顧客名未登録')+'　'+esc(p.address||'住所未登録')+'<br>担当者：'+esc(p.assignee||'未設定')+'</div><span class="undecided-project-status">'+(p.workDateUndecided?'工事日未定':'工事日未登録・要確認')+'</span></div><button type="button" class="secondary" onclick="openLedger(\''+p.id+'\')">現場を確認</button></div>').join(''):'<div class="undecided-project-empty">工事日が未定の現場はありません。</div>');
+}
+function renderSchedules(){renderUndecidedProjects();renderCalendar();renderSelectedDay()}
+function getFieldRecoveryCandidates(){
+ const keys=['koujiFieldData_preCloud_v1',...Array.from({length:localStorage.length},(_,i)=>localStorage.key(i)).filter(k=>k&&k.startsWith('koujiFieldData_revisionConflict_'))];
+ const sources=[];
+ for(const backupKey of [...new Set(keys)]){
+  try{const value=localStorage.getItem(backupKey);if(!value)continue;const data=JSON.parse(value);if(data&&Array.isArray(data.projects))sources.push({key:backupKey,data});}catch(e){console.warn('Invalid field backup',backupKey,e);}
+ }
+ return sources;
+}
+async function showFieldRecoveryIfNeeded(){
+ const sources=getFieldRecoveryCandidates();
+ const existing=new Set((db.projects||[]).map(p=>p&&p.id).filter(Boolean));
+ const missing=[];
+ for(const source of sources)for(const p of source.data.projects||[])if(p&&p.id&&!existing.has(p.id)){existing.add(p.id);missing.push(p);}
+ if(!missing.length)return;
+ let box=document.getElementById('fieldRecoveryPanel');
+ if(!box){box=document.createElement('section');box.id='fieldRecoveryPanel';box.className='panel';const main=document.querySelector('main');main.insertBefore(box,main.firstChild);}
+ box.innerHTML='<h2>退避データから現場を復元できます</h2><p>クラウドにない現場データが、端末のバックアップに'+missing.length+'件見つかりました。</p><p class="small">既存のクラウドデータは削除・上書きせず、不足しているデータだけを追加します。</p><button type="button" class="primary" id="recoverFieldDataButton">不足データを確認して復元</button>';
+ document.getElementById('recoverFieldDataButton').onclick=async()=>{
+  const summary=['projects','visits','dimensions','schedules','pdfs'].map(k=>k+': '+sources.reduce((n,x)=>n+(Array.isArray(x.data[k])?x.data[k].length:0),0)+'件').join('\\n');
+  if(!confirm('退避データをクラウドと照合します。既存のクラウドデータは残し、不足分のみ追加します。\\n\\n'+summary+'\\n\\n復元を続けますか？'))return;
+  const button=document.getElementById('recoverFieldDataButton');button.disabled=true;
+  try{
+   const cloud=await window.KoujiCloudReady;if(!cloud?.ready)throw Error('クラウド認証を確認できません');
+   let done=false,lastError=null;
+   for(let attempt=0;attempt<10;attempt++){
+    const latest=await cloud.client.from('shared_documents').select('document_key,revision,payload').eq('document_key','field_data').maybeSingle();
+    if(latest.error)throw latest.error;if(!latest.data)throw Error('クラウドデータが見つかりません');
+    const remote=latest.data.payload;if(!remote||!Array.isArray(remote.projects))throw Error('クラウドデータの形式が不正です');
+    const merged={...remote};
+    for(const k of ['projects','visits','dimensions','schedules','pdfs']){
+     const current=Array.isArray(remote[k])?remote[k]:[];
+     const seen=new Set(current.map(x=>x&&x.id).filter(Boolean));
+     merged[k]=current.slice();
+     for(const source of sources)for(const item of (Array.isArray(source.data[k])?source.data[k]:[]))if(item&&item.id&&!seen.has(item.id)){seen.add(item.id);merged[k].push(item);}
+    }
+    const {data:result,error}=await cloud.client.rpc('save_shared_document',{p_document_key:'field_data',p_payload:merged,p_expected_revision:Number(latest.data.revision)});
+    if(!error){
+     const row=Array.isArray(result)?result[0]:result;if(!row?.revision)throw Error('復元の保存結果を確認できません');
+     db=merged;fieldCloudRevision=Number(row.revision);fieldCloudBaseData=cloneFieldData(db);localStorage.setItem(key,JSON.stringify(db));localStorage.setItem('koujiFieldCloudRevision_v1',String(fieldCloudRevision));fieldCloudReady=true;done=true;break;
+    }
+    lastError=error;if(!String(error.message||error).includes('revision_conflict'))throw error;
+    await new Promise(resolve=>setTimeout(resolve,Math.min(300*Math.pow(2,attempt),3000)));
+   }
+   if(!done)throw lastError||Error('クラウド更新が続いています。時間をおいて再試行してください');
+   box.remove();projectPage=1;render();alert('退避データの復元が完了しました。未完了現場・工事完了履歴を確認してください。');
+  }catch(e){button.disabled=false;alert('復元できませんでした。データは変更していません。\\n'+(e.message||e));}
+ };
+}
+const STORAGE_BUCKET_NAME='field-pdfs';
+const STORAGE_FREE_LIMIT_BYTES=1024*1024*1024;
+let storageUsageBusy=false;
+function setStorageUsageError(message){
+ $('storageUsageStatus').textContent=message;
+ $('storageUsageText').textContent='確認できません';
+ $('storageUsagePercent').textContent='--';
+ $('storageFileCount').textContent='--';
+ $('storageWarning').classList.add('hidden');
+}
+async function getStorageBucketUsage(client){
+ let totalBytes=0,fileCount=0;
+ async function walk(prefix){
+  let offset=0;
+  while(true){
+   const {data,error}=await client.storage.from(STORAGE_BUCKET_NAME).list(prefix,{limit:1000,offset,sortBy:{column:'name',order:'asc'}});
+   if(error)throw error;
+   const entries=Array.isArray(data)?data:[];
+   for(const entry of entries){
+    if(entry.id===null){
+     const child=prefix?prefix+'/'+entry.name:entry.name;
+     await walk(child);
+    }else{
+     const size=Number(entry.metadata?.size??entry.metadata?.contentLength??0);
+     if(Number.isFinite(size)&&size>=0)totalBytes+=size;
+     fileCount++;
+    }
+   }
+   if(entries.length<1000)break;
+   offset+=entries.length;
+  }
+ }
+ await walk('');
+ return {totalBytes,fileCount};
+}
+async function renderStorageUsage(){
+ if(storageUsageBusy)return;
+ storageUsageBusy=true;
+ const button=$('refreshStorageUsage');if(button){button.disabled=true;button.textContent='確認中…';}
+ $('storageUsageStatus').textContent='クラウド内のPDFを集計しています…';
+ $('storageWarning').classList.add('hidden');
+ try{
+  const cloud=await window.KoujiCloudReady;
+  if(!cloud?.ready)throw Error('共有設定でログインしてから確認してください。');
+  const usage=await getStorageBucketUsage(cloud.client);
+  const pct=usage.totalBytes/STORAGE_FREE_LIMIT_BYTES*100;
+  const bar=$('storageUsageBar');bar.style.width=Math.min(100,pct)+'%';bar.classList.toggle('warn',pct>=80&&pct<90);bar.classList.toggle('danger',pct>=90);
+  $('storageUsageText').textContent=fmtBytes(usage.totalBytes)+' / 1GB';
+  $('storageUsagePercent').textContent=pct.toFixed(1)+'% 使用';
+  $('storageFileCount').textContent=usage.fileCount+'件';
+  $('storageUsageStatus').textContent='写真PDFのクラウド使用量';
+  $('storageCheckedAt').textContent='最終確認：'+new Date().toLocaleString('ja-JP');
+  if(pct>=90){$('storageWarning').textContent='容量が90%を超えています。新しいPDFを保存できなくなる前に、バックアップ後に不要なPDFを整理するか、プラン変更を検討してください。';$('storageWarning').classList.remove('hidden');$('storageWarning').classList.add('danger');}
+  else if(pct>=80){$('storageWarning').textContent='容量が80%を超えています。早めにバックアップと保存容量の整理を行ってください。';$('storageWarning').classList.remove('hidden');$('storageWarning').classList.remove('danger');}
+  else{$('storageWarning').textContent='保存容量にはまだ余裕があります。';$('storageWarning').classList.remove('hidden');$('storageWarning').classList.remove('danger');}
+ }catch(error){setStorageUsageError('容量を取得できません：'+(error.message||error));}
+ finally{storageUsageBusy=false;if(button){button.disabled=false;button.textContent='容量を再確認';}}
+}
+$('refreshStorageUsage')?.addEventListener('click',renderStorageUsage);
+function render(){const title=document.getElementById('casesTitle');if(title)title.textContent=projectListMode==='completed'?'工事完了履歴':'未完了現場';try{renderProjects()}catch(e){console.error('現場一覧の描画エラー',e);const list=document.getElementById('projectList');if(list)list.innerHTML='<div class="empty">現場一覧の表示に失敗しました。データは削除されていません。画面を再読み込みしてください。</div>';}try{fillProjectSelects();renderSelectedProject();renderDimensions();renderSchedules();renderProjectPdfs()}catch(e){console.error('現場詳細の描画エラー',e);}if(document.getElementById('storage')&&!document.getElementById('storage').classList.contains('hidden'))renderStorageUsage()}
+
+const PHOTO_MAKER_ORIGIN='https://susumu5555.github.io';
+const PHOTO_MAKER_URL=PHOTO_MAKER_ORIGIN+'/photo-pdf-app/';
+let pdfDbPromise;
+function openPdfDb(){
+ if(pdfDbPromise)return pdfDbPromise;
+ pdfDbPromise=new Promise((resolve,reject)=>{
+  const req=indexedDB.open('genbaProjectPdfs',1);
+  req.onupgradeneeded=()=>{const d=req.result;if(!d.objectStoreNames.contains('pdfs'))d.createObjectStore('pdfs',{keyPath:'id'});};
+  req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+ });
  return pdfDbPromise;
 }
 async function savePdfBlob(record){
