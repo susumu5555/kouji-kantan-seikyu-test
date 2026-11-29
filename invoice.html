@@ -209,7 +209,11 @@ function startInvoiceRealtimeUpdates(){
  if(!invoiceRemotePoll)invoiceRemotePoll=setInterval(()=>checkRemoteInvoiceUpdates('定期確認'),15000);
  if(!invoiceRemoteChannel&&cloud.client?.channel){
   invoiceRemoteChannel=cloud.client.channel('invoice-data-live-'+Math.random().toString(36).slice(2));
-  invoiceRemoteChannel.on('postgres_changes',{event:'UPDATE',schema:'public',table:'shared_documents',filter:'document_key=eq.invoice_data'},()=>checkRemoteInvoiceUpdates('リアルタイム通知')).subscribe();
+  invoiceRemoteChannel.on('postgres_changes',{event:'UPDATE',schema:'public',table:'shared_documents',filter:'document_key=eq.invoice_data'},()=>checkRemoteInvoiceUpdates('リアルタイム通知')).subscribe(status=>{
+   const el=document.getElementById('invoiceLiveStatus');
+   if(status==='SUBSCRIBED'){if(el)el.textContent='リアルタイム同期に接続しました。別端末の更新を自動反映します。';checkRemoteInvoiceUpdates('リアルタイム接続時');}
+   else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'){if(el)el.textContent='リアルタイム接続が不安定です。15秒ごとの自動確認を継続しています。';}
+  });
  }
  if(!window.invoiceRemoteVisibilityBound){
   window.invoiceRemoteVisibilityBound=true;
