@@ -257,22 +257,25 @@ async function showDocumentInternal(j,type){
  if(type==='receipt'&&!j.paid){alert('入金済みの工事のみ領収書を作成できます');return false}if(!['estimate','invoice','receipt'].includes(type)){alert('書類の種類が正しくありません');return false}if(type==='receipt'){return generatePdfDocument(j,type).then(()=>true).catch(e=>{console.error(e);alert('PDFを作成できませんでした。ブラウザを更新して、もう一度お試しください。');return false})}
  const key=type==='estimate'?'estimateDate':'invoiceDate';
  const label=type==='estimate'?'見積日':'発行日';
- const target=data.jobs.find(x=>x.id===j.id)||j;
+ let target=data.jobs.find(x=>x.id===j.id)||j;
  if(!target[key]){
+  const jobId=target.id;
   const selected=await chooseDocumentDate(label,todayLocalDate());
   if(!selected)return;
   const previous=target[key];
   target[key]=selected;
   try{
    await persist();
-   const raw=JSON.parse(localStorage.getItem('koujiAppDataEncrypted')||'null');
-   if(!raw||!raw.ciphertext)throw Error('保存データを確認できません');
-   const plain=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(raw.iv)},storageKey,unb64(raw.ciphertext));
-   const saved=JSON.parse(new TextDecoder().decode(plain));
-   const savedJob=(saved.jobs||[]).find(x=>x.id===target.id);
-   if(!savedJob||savedJob[key]!==selected)throw Error('選択した日付の保存確認に失敗しました');
+   // 現行の保存形式は koujiAppData（JSON）。旧暗号化保存キーを参照しない。
+   const raw=localStorage.getItem('koujiAppData');
+   if(!raw)throw Error('端末保存データが見つかりません');
+   const saved=normalizeData(JSON.parse(raw));
+   const savedJob=(saved.jobs||[]).find(x=>x.id===jobId);
+   if(!savedJob||savedJob[key]!==selected)throw Error('保存後の日付照合に失敗しました');
+   target=data.jobs.find(x=>x.id===jobId)||savedJob;
   }catch(e){
-   if(previous===undefined)delete target[key];else target[key]=previous;
+   const rollbackTarget=data.jobs.find(x=>x.id===jobId)||target;
+   if(previous===undefined)delete rollbackTarget[key];else rollbackTarget[key]=previous;
    let rollbackMessage='';
    try{await persist()}catch(rollbackError){rollbackMessage='／変更前の日付の再保存にも失敗しました：'+(rollbackError.message||rollbackError)}
    alert('日付を保存できませんでした。もう一度お試しください。詳細：'+(e.message||e)+rollbackMessage);return;
