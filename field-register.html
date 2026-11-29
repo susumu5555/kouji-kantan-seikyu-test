@@ -854,7 +854,7 @@ async function downloadFieldBackup(auto=false){
 document.getElementById('fieldBackupButton')?.addEventListener('click',()=>downloadFieldBackup(false));
 document.getElementById('fieldRestoreButton')?.addEventListener('click',()=>document.getElementById('fieldRestoreFile').click());
 document.getElementById('fieldRestoreFile')?.addEventListener('change',async event=>{
- const file=event.target.files?.[0];if(!file)return;const status=document.getElementById('fieldBackupStatus');let invoiceRollback=null;
+ const file=event.target.files?.[0];if(!file)return;const status=document.getElementById('fieldBackupStatus');let invoiceRollback=null,cloud=null;
  try{
   const parsed=await parseFieldBackupFile(file),isCombined=parsed?.format==='kouji-combined-backup',backup=isCombined?parsed.data?.fieldData:(parsed?.format==='kouji-field-backup'?parsed.data:parsed),invoiceIncoming=isCombined?parsed.data?.invoiceData:null;
   if(!backup||!Array.isArray(backup.projects))throw Error('現場データのバックアップとして認識できません');
@@ -870,7 +870,7 @@ document.getElementById('fieldRestoreFile')?.addEventListener('change',async eve
   restored.__restoreEpoch=restoreEpoch;
   const counts=fieldDataCounts(restored);
   if(!confirm('【統合完全復元・重要】現在の端末とクラウドのデータを、バックアップ時点の内容に置き換えます。\\n\\n現場・訪問履歴・寸法・予定・写真PDF・見積履歴・請求データ・会社情報・項目設定が対象です。\\n\\n復元件数：現場 '+counts.projects+'件／訪問 '+counts.visits+'件／寸法 '+counts.dimensions+'件／予定 '+counts.schedules+'件／写真PDF '+counts.pdfs+'件（実ファイル '+pdfFiles.length+'件）／見積履歴 '+(invoiceIncoming?.jobs?.length||0)+'件\\n\\n現在のデータは置き換わります。実行前に現在のバックアップを別途保管していますか？'))return;
-  const cloud=await window.KoujiCloudReady;if(!cloud?.ready)throw Error('クラウド認証を確認できません。復元は実行していません。');
+  cloud=await window.KoujiCloudReady;if(!cloud?.ready)throw Error('クラウド認証を確認できません。復元は実行していません。');
   if(isCombined){const currentInvoice=await cloud.client.from('shared_documents').select('revision,payload').eq('document_key','invoice_data').maybeSingle();if(currentInvoice.error)throw currentInvoice.error;if(!currentInvoice.data)throw Error('現在の見積・請求データを確認できません。復元を中止しました。');invoiceRollback={payload:currentInvoice.data.payload,revision:Number(currentInvoice.data.revision),savedRevision:null};const invoiceSave=await cloud.client.rpc('save_shared_document',{p_document_key:'invoice_data',p_payload:invoiceIncoming,p_expected_revision:invoiceRollback.revision});if(invoiceSave.error)throw invoiceSave.error;const invoiceRow=Array.isArray(invoiceSave.data)?invoiceSave.data[0]:invoiceSave.data;if(!invoiceRow?.revision)throw Error('見積・請求データの保存結果を確認できません');invoiceRollback.savedRevision=Number(invoiceRow.revision);}
   status.textContent='写真PDFをクラウドに復元中です。画面を閉じないでください。';
   fieldSyncTimers.forEach(clearTimeout);fieldSyncTimers=[];fieldSyncWindowStarted=false;
