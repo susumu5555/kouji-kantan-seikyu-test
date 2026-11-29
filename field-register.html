@@ -626,6 +626,31 @@ async function collectPdfBackupFiles(){
      if(!/object not found|not found|404/i.test(message))throw Error('写真PDF「'+(meta.fileName||meta.id)+'」の取得に失敗しました。保存先：'+path+'／'+message);
     }
    }
+   // 保存先の現場IDが旧データと異なる場合に備え、
+   // ログイン中ユーザーが参照できるバケット内を検索してPDF IDで照合する。
+   if(!blob){
+    const queue=[{path:'',depth:0}],visited=new Set();
+    while(queue.length&&!blob){
+     const current=queue.shift();if(visited.has(current.path)||current.depth>4)continue;visited.add(current.path);
+     let offset=0;
+     while(!blob){
+      const page=await cloud.client.storage.from('field-pdfs').list(current.path,{limit:1000,offset});
+      if(page.error)throw Error('写真PDFの保存先を検索できません：'+page.error.message);
+      const entries=page.data||[];
+      for(const item of entries){
+       if(item.id===null){queue.push({path:current.path?current.path+'/'+item.name:item.name,depth:current.depth+1});continue;}
+       if(item.name===id+'.pdf'||item.name===id||item.name.startsWith(id+'.pdf#')||item.name.startsWith(id+'#')){
+        const path=current.path?current.path+'/'+item.name:item.name;tried.push(path);
+        const result=await cloud.client.storage.from('field-pdfs').download(path);
+        if(!result.error&&result.data){blob=result.data;meta.storagePath=path;break;}
+        const message=String(result.error?.message||result.error||'');
+        if(!/object not found|not found|404/i.test(message))throw Error('写真PDF「'+(meta.fileName||meta.id)+'」の取得に失敗しました。保存先：'+path+'／'+message);
+       }
+      }
+      if(blob||entries.length<1000)break;offset+=entries.length;
+     }
+    }
+   }
   }
   if(!blob){missing.push((meta.fileName||meta.id)+'（ID: '+meta.id+'）'+(tried.length?'／確認した保存先: '+tried.join('、'):'／端末・クラウドともに取得不可'));continue;}
   files.push({id:meta.id,fileName:meta.fileName||'現場写真.pdf',mimeType:'application/pdf',base64:await blobToBase64(blob)});
