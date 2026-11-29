@@ -115,7 +115,7 @@ function mergeInvoiceNode(base,local,remote,path,conflicts){
 }
 function mergeInvoiceData(base,local,remote){const conflicts=[];return {merged:normalizeData(mergeInvoiceNode(base,local,remote,'invoice_data',conflicts)),conflicts};}
 function storeInvoiceConflictBackup(localPayload,remotePayload,basePayload,remoteRevision,reason){
- const backupKey='koujiAppData_revisionConflictBackup_v1';
+ const backupKey='koujiAppData_revisionConflictBackup_v1_'+Date.now();
  const backup=JSON.stringify({savedAt:new Date().toISOString(),localRevision:invoiceCloudRevision,cloudRevision:remoteRevision,reason,localPayload,cloudPayload:remotePayload,basePayload});
  localStorage.setItem(backupKey,backup);if(localStorage.getItem(backupKey)!==backup)throw Error('競合データの退避確認に失敗しました');
  invoiceCloudConflict={localRevision:invoiceCloudRevision,cloudRevision:remoteRevision,backupKey};invoiceCloudReady=false;
@@ -123,6 +123,7 @@ function storeInvoiceConflictBackup(localPayload,remotePayload,basePayload,remot
  if(box){document.getElementById('invoiceSyncWarningText').textContent='端末とクラウドで同じデータが同時に変更されたため、自動統合を停止しました。端末・クラウド・変更前の3つのデータを退避しています。共有設定の同期診断で管理者が確認してください。';box.classList.remove('hidden');}
 }
 function persist(){
+ if(invoiceCloudConflict&&!invoiceCloudReady)return Promise.reject(new Error('同期の不一致を確認中のため、見積・請求データの変更を停止しています。共有設定の同期診断で確認してください。'));
  const localSnapshot=JSON.stringify(data);
  try{localStorage.setItem('koujiAppData',localSnapshot);if(localStorage.getItem('koujiAppData')!==localSnapshot)throw Error('保存内容の読み戻し確認に失敗しました');}
  catch(e){return Promise.reject(new Error('データを保存できませんでした：'+(e.message||e)));}
@@ -171,7 +172,7 @@ async function initializeInvoiceCloud(){
  if(localRevision>cloudRevision){
   if(!raw)throw Error('端末側の同期番号がクラウドより新しい状態ですが、端末データ本体がありません。自動上書きせず停止しました。');
   let localPayload;try{localPayload=normalizeData(JSON.parse(raw));}catch(parseError){throw Error('端末側の同期番号がクラウドより新しく、端末データも正常に読み取れません。元データは変更していません。管理者による復旧が必要です。');}
-  const backupKey='koujiAppData_revisionConflictBackup_v1';
+  const backupKey='koujiAppData_revisionConflictBackup_v1_'+Date.now();
   const backup=JSON.stringify({savedAt:new Date().toISOString(),localRevision,cloudRevision,localRaw:raw,cloudPayload:doc.payload});
   try{localStorage.setItem(backupKey,backup);if(localStorage.getItem(backupKey)!==backup)throw Error('バックアップの読み戻し確認に失敗しました');}
   catch(backupError){throw Error('同期番号の不一致を検出しました。安全用バックアップを保存できなかったため起動を停止しました。空き容量を確保してください。');}
