@@ -182,6 +182,7 @@ body:has(#schedule:not(.hidden)) header .header-inner{max-width:none}
 <div id="ledgerProjectHeading" class="small"></div>
 <select id="dProject" hidden aria-hidden="true" tabindex="-1"></select>
 <div id="selectedProjectInfo" class="item empty">現場を選択すると、現場情報がここに表示されます。</div>
+<div class="ledger-schedule-edit"><h3>見積連絡先</h3><label for="ledgerCustomerPhone">顧客電話番号</label><input id="ledgerCustomerPhone" type="tel" autocomplete="tel" inputmode="tel" placeholder="電話番号を入力"><div id="ledgerCustomerPhoneStatus" class="small" role="status" aria-live="polite">変更すると自動保存されます。</div></div>
 <div id="projectPdfList"></div>
 <div id="pdfSaveStatus" class="small" aria-live="polite"></div>
 <div id="dimensionList" hidden aria-hidden="true"></div>
@@ -1053,6 +1054,8 @@ window.deleteProject=async function(projectId){
 window.changeProjectPage=function(delta){projectPage+=delta;renderProjects();window.scrollTo({top:0,behavior:'smooth'});};
 function loadProjectMemo(projectId){
  const project=db.projects.find(x=>x.id===projectId);
+ $('ledgerCustomerPhone').value=project?.phone||'';
+ $('ledgerCustomerPhoneStatus').textContent='変更すると自動保存されます。';
  const legacy=(db.dimensions||[]).find(x=>x.projectId===projectId&&x.memoOnly===true);
  const scheduled=(db.schedules||[]).find(x=>x.projectId===projectId&&x.type==='工事');
  const mainText=project?.scheduleContent??scheduled?.content??'';
@@ -1079,6 +1082,13 @@ function renderSelectedProject(){
  box.className='item';
  box.innerHTML=`<strong>${esc(p.name)}</strong><div class="sub">現場ID：${esc(p.managementNo||'番号未設定')}<br>顧客名：${esc(p.customer||'未登録')}<br>住所：${esc(p.address||'未登録')}<br>現場担当者：${esc(p.assignee||'未設定')}<br>工事日：${esc(p.workDate?p.workDate.replaceAll('-','/'):'未定')}<br>予定内容：${esc(p.scheduleContent||'未入力')}<br>登録日：${new Date(p.createdAt).toLocaleDateString('ja-JP')}</div>`;
 }
+$('ledgerCustomerPhone').addEventListener('change',async()=>{
+ const projectId=$('dProject').value,project=db.projects.find(x=>x.id===projectId),status=$('ledgerCustomerPhoneStatus');
+ if(!project){status.textContent='現場が選択されていません。';return;}
+ const previous=project.phone||'',next=$('ledgerCustomerPhone').value.trim();project.phone=next;status.textContent='保存中…';
+ try{await save();status.textContent='電話番号を保存しました。';}
+ catch(error){project.phone=previous;$('ledgerCustomerPhone').value=previous;status.textContent='保存できませんでした。もう一度お試しください。';}
+});
 $('dProject').onchange=()=>{renderSelectedProject();renderDimensions();renderProjectPdfs();loadProjectMemo($('dProject').value);$('pdfSaveStatus').textContent=''};
 function fillProjectSelects(){const id='dProject',old=$(id).value;$(id).innerHTML='<option value="">現場を選択</option>'+db.projects.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');$(id).value=old}
 let memoSaveTimer=null,memoSaveBusy=false;
