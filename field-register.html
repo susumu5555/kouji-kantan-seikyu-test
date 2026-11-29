@@ -1482,5 +1482,5 @@ async function takeRestoreTransferFile(){
  /* 古い退避データは自動復元候補として表示しない。バックアップ自体は保持する。 */
  if(returnProjectId&&db.projects.some(p=>p.id===returnProjectId)){$('dProject').value=returnProjectId;render()}
  await processPhotoPdfReturn();
-}catch(e){const params=new URLSearchParams(location.search);if(params.get('manualSyncOnly')==='1')window.parent.postMessage({type:'kouji-manual-sync-result',ok:false,message:e.message||String(e)},location.origin);fieldSyncDiagnostics.status='同期エラー：'+(e.message||e);renderFieldSyncDiagnostics();alert('クラウド同期を開始できません：'+(e.message||e));console.error(e)}})();
+}catch(e){const params=new URLSearchParams(location.search);if(params.get('manualSyncOnly')==='1')window.parent.postMessage({type:'kouji-manual-sync-result',ok:false,message:e.message||String(e)},location.origin);if(params.get('pdfCleanupScan')==='1')window.parent.postMessage({type:'kouji-pdf-cleanup-scan',ok:false,message:e.message||String(e)},location.origin);if(params.get('pdfCleanupDelete')==='1')window.parent.postMessage({type:'kouji-pdf-cleanup-delete',ok:false,message:e.message||String(e)},location.origin);fieldSyncDiagnostics.status='同期エラー：'+(e.message||e);renderFieldSyncDiagnostics();if(params.get('pdfCleanupScan')!=='1'&&params.get('pdfCleanupDelete')!=='1')alert('クラウド同期を開始できません：'+(e.message||e));console.error(e)}})();
 </script></body></html>
