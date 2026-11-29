@@ -720,7 +720,7 @@ async function cleanupUnusablePdfMetadata(ids){
  db.pdfs=(db.pdfs||[]).filter(x=>!targetIds.has(String(x.id)));
  try{
   await save();
-  await syncFieldCloud('開けない写真PDFの整理');
+  for(let attempt=0;attempt<6&&localStorage.getItem(FIELD_PENDING_KEY)==='1';attempt++){await syncFieldCloud('開けない写真PDFの整理');if(localStorage.getItem(FIELD_PENDING_KEY)==='1')await new Promise(resolve=>setTimeout(resolve,700));}
   if(localStorage.getItem(FIELD_PENDING_KEY)==='1'){
    db=original;await save();
    throw Error('クラウドへの削除記録の同期を確認できなかったため、PDF実ファイルは削除していません。時間をおいて再試行してください。');
@@ -1308,8 +1308,11 @@ window.downloadSavedPdf=async function(id){
  const meta=(db.pdfs||[]).find(x=>x.id===id);if(!meta)return alert('PDF情報が見つかりません');
  try{
   let record=await getPdfRecord(id);
-  if(!record?.blob&&meta.storagePath){const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('クラウドログインを確認できません');const result=await cloud.client.storage.from('field-pdfs').download(meta.storagePath);if(result.error)throw result.error;record={id:meta.id,fileName:meta.fileName,blob:result.data,size:result.data.size};await savePdfBlob(record);}
-  if(!record?.blob)throw Error('PDF本体がこの端末にもクラウドにも見つかりません');
+  if(!await pdfBlobIsUsable(record?.blob)){
+   const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('端末内PDFが読み取れず、クラウドにも接続できません');
+   const found=await findCloudPdfForCleanup(meta,cloud);if(!found.blob)throw Error('正常なPDF実ファイルが端末・クラウドのどちらにも見つかりません');
+   record={id:meta.id,projectId:meta.projectId,fileName:meta.fileName,blob:found.blob,size:found.blob.size};await savePdfBlob(record);if(found.path)meta.storagePath=found.path;
+  }
   const url=URL.createObjectURL(record.blob);const a=document.createElement('a');a.href=url;a.download=meta.fileName||record.fileName||'現場写真.pdf';a.style.display='none';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
  }catch(e){alert('PDFをダウンロードできませんでした：'+(e.message||e));}
 };
@@ -1320,7 +1323,7 @@ window.deleteSavedPdf=async function(id){
  try{
   if(!fieldCloudReady)throw Error('端末とクラウドの同期状態を確認できません。安全のため削除していません。');
   // 先に管理情報の削除をクラウドへ確定し、参照が残ったまま実ファイルだけ消える状態を防ぐ。
-  db.pdfs=db.pdfs.filter(x=>x.id!==id);await save();await syncFieldCloud('写真PDF削除の管理情報を先に同期');
+  db.pdfs=db.pdfs.filter(x=>x.id!==id);await save();for(let attempt=0;attempt<6&&localStorage.getItem(FIELD_PENDING_KEY)==='1';attempt++){await syncFieldCloud('写真PDF削除の管理情報を先に同期');if(localStorage.getItem(FIELD_PENDING_KEY)==='1')await new Promise(resolve=>setTimeout(resolve,700));}
   if(localStorage.getItem(FIELD_PENDING_KEY)==='1'){
    db=original;await save();
    throw Error('削除記録をクラウドへ確定できなかったため、PDF実ファイルは削除していません。再試行してください。');
@@ -1342,13 +1345,12 @@ window.openSavedPdf=async function(id){
  try{
   const meta=(db.pdfs||[]).find(x=>x.id===id);if(!meta)return alert('PDF情報が見つかりません');
   let record=await getPdfRecord(id);
-  if(!record?.blob&&meta.storagePath){
-   const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('ログイン状態を確認できません');
-   const {data:blob,error}=await cloud.client.storage.from('field-pdfs').download(meta.storagePath);if(error)throw error;
-   record={id:meta.id,projectId:meta.projectId,fileName:meta.fileName,blob,size:blob.size};
-   await savePdfBlob(record);
+  if(!await pdfBlobIsUsable(record?.blob)){
+   const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('端末内PDFが読み取れず、クラウドにも接続できません');
+   const found=await findCloudPdfForCleanup(meta,cloud);if(!found.blob)throw Error('正常なPDF実ファイルが端末・クラウドのどちらにも見つかりません。共有設定から「開けないPDFを検査・一括整理」を実行してください。');
+   record={id:meta.id,projectId:meta.projectId,fileName:meta.fileName,blob:found.blob,size:found.blob.size};
+   await savePdfBlob(record);if(found.path)meta.storagePath=found.path;
   }
-  if(!record?.blob)return alert('この端末にもクラウドにもPDF本体が見つかりません');
   const u=URL.createObjectURL(record.blob);const w=window.open(u,'_blank');if(!w){const a=document.createElement('a');a.href=u;a.download=record.fileName||meta.fileName;a.click();}setTimeout(()=>URL.revokeObjectURL(u),60000);
  }catch(e){alert('PDFを開けませんでした：'+(e.message||e));}
 };
