@@ -44,6 +44,27 @@ document.getElementById('shared-lock-unlock').onclick=async()=>{if(sharedLockBus
 </script>
 <script>
 const sharedRestoreInput=document.getElementById('sharedRestoreFile');
+const RESTORE_TRANSFER_DB='koujiRestoreTransfer_v1';
+function openRestoreTransferDb(){
+ return new Promise((resolve,reject)=>{
+  const request=indexedDB.open(RESTORE_TRANSFER_DB,1);
+  request.onupgradeneeded=()=>{const db=request.result;if(!db.objectStoreNames.contains('files'))db.createObjectStore('files',{keyPath:'id'});};
+  request.onsuccess=()=>resolve(request.result);
+  request.onerror=()=>reject(request.error||new Error('一時保存用データベースを開けません'));
+ });
+}
+async function saveRestoreTransferFile(file){
+ const db=await openRestoreTransferDb();
+ try{
+  await new Promise((resolve,reject)=>{
+   const tx=db.transaction('files','readwrite');
+   tx.objectStore('files').put({id:'pendingRestore',file,fileName:file.name,createdAt:Date.now()});
+   tx.oncomplete=resolve;
+   tx.onerror=()=>reject(tx.error||new Error('バックアップファイルをIndexedDBに保存できません'));
+   tx.onabort=()=>reject(tx.error||new Error('バックアップファイルの一時保存が中断されました'));
+  });
+ }finally{db.close();}
+}
 document.getElementById('sharedBackupButton').onclick=()=>{
  const button=document.getElementById('sharedBackupButton'),status=document.getElementById('sharedToolsStatus');
  if(document.getElementById('sharedBackupFrame'))return;
@@ -58,8 +79,15 @@ document.getElementById('sharedBackupButton').onclick=()=>{
 document.getElementById('sharedRestoreButton').onclick=()=>sharedRestoreInput.click();
 sharedRestoreInput.onchange=async event=>{
  const file=event.target.files?.[0];if(!file)return;
- try{const content=await file.text();JSON.parse(content);sessionStorage.setItem('koujiPendingRestoreFile_v1',content);location.href='./field-register.html?page=cases&backupAction=restorePending';}
- catch(error){document.getElementById('sharedToolsStatus').textContent='バックアップファイルを読み取れません：'+(error.message||error);}
+ const status=document.getElementById('sharedToolsStatus');
+ try{
+  // JSON全体を文字列化せず、File本体をIndexedDBに保存してから復元画面へ渡す。
+  await saveRestoreTransferFile(file);
+  status.textContent='バックアップファイルを一時保存しました。復元画面を開きます…';
+  location.href='./field-register.html?page=cases&backupAction=restorePending';
+ }catch(error){
+  status.textContent='バックアップファイルを一時保存できません：'+(error.message||error);
+ }
  finally{event.target.value='';}
 };
 document.getElementById('sharedStorageButton').onclick=()=>{location.href='./field-register.html?page=storage';};
