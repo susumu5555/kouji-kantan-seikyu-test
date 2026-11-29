@@ -1071,7 +1071,7 @@ window.deleteProject=async function(projectId){
 window.changeProjectPage=function(delta){projectPage+=delta;renderProjects();window.scrollTo({top:0,behavior:'smooth'});};
 function loadProjectMemo(projectId){
  const project=db.projects.find(x=>x.id===projectId);
- const legacy=(db.dimensions||[]).find(x=>x.projectId===projectId&&x.memoOnly===true);
+const legacy=(db.dimensions||[]).find(x=>x.projectId===projectId&&x.memoOnly===true);
  const scheduled=(db.schedules||[]).find(x=>x.projectId===projectId&&x.type==='工事');
  const mainText=project?.scheduleContent??scheduled?.content??'';
  const oldMemo=project?.plannedMemo??legacy?.memo??'';
