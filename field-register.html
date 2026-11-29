@@ -154,9 +154,9 @@ body:has(#schedule:not(.hidden)) header .header-inner{max-width:none}
 .storage-panel{max-width:760px;margin:18px auto}.storage-status{font-weight:750;margin:12px 0}.storage-meter{height:18px;border-radius:20px;background:#e8edf1;overflow:hidden}.storage-meter-fill{height:100%;width:0;background:#29965b;transition:width .2s}.storage-meter-fill.warn{background:#e2a12b}.storage-meter-fill.danger{background:#d64a42}.storage-numbers{display:flex;justify-content:space-between;align-items:center;margin:9px 0 16px}.storage-numbers strong{font-size:24px}.storage-details{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:16px 0}.storage-details>div{background:#f3f6f8;border-radius:10px;padding:12px}.storage-details span{display:block;font-size:11px;color:#66747d}.storage-details strong{display:block;margin-top:5px;font-size:15px}.storage-warning{padding:12px;border-radius:10px;margin:12px 0;font-weight:750;background:#fff3d9;color:#855000;border:1px solid #f0ce83}.storage-warning.danger{background:#fff0ef;color:#a3342b;border-color:#f0b7b2}@media(max-width:560px){.storage-details{grid-template-columns:1fr}.storage-numbers strong{font-size:20px}}
 </style></head>
 <body>
-<header><div class="header-inner"><h1>工事管理アプリ</h1><div class="header-actions"><span class="build-version">開発版 v244</span><a class="home-button" href="./" aria-label="ホームに戻る">← ホームに戻る</a></div></div></header>
+<header><div class="header-inner"><h1>工事管理アプリ</h1><div class="header-actions"><span class="build-version">開発版 v245</span><a class="home-button" href="./" aria-label="ホームに戻る">← ホームに戻る</a></div></div></header>
 <main>
-<section id="syncDiagnostics" class="panel hidden" style="border-color:#8aa9bf;background:#f8fbfd"><h2>同期診断</h2><div id="syncDiagnosticsContent" class="small">クラウド情報を確認しています…</div><div class="actions" style="margin-top:12px"><button type="button" class="secondary" id="manualFieldSyncButton">今すぐクラウド同期</button><button type="button" class="secondary" id="compareFieldDataButton" style="margin-left:8px">端末・クラウドの差分を確認</button></div><div id="fieldCompareResult" class="small" style="margin-top:12px;white-space:pre-wrap"></div></section>
+<section id="syncDiagnostics" class="panel hidden" style="border-color:#8aa9bf;background:#f8fbfd"><h2>同期診断</h2><div id="syncDiagnosticsContent" class="small">クラウド情報を確認しています…</div><div class="actions" style="margin-top:12px"><button type="button" class="secondary" id="manualFieldSyncButton">今すぐクラウド同期</button><button type="button" class="secondary" id="compareFieldDataButton" style="margin-left:8px">端末・クラウドの差分を確認</button><button type="button" class="secondary" id="browserCompatibilityButton">この端末・ブラウザを検査</button></div><div id="browserCompatibilityResult" class="small" style="margin-top:12px;white-space:pre-wrap"></div><div id="fieldCompareResult" class="small" style="margin-top:12px;white-space:pre-wrap"></div></section>
 <section id="register" class="page hidden">
 
 <div class="panel">
@@ -256,7 +256,7 @@ body:has(#schedule:not(.hidden)) header .header-inner{max-width:none}
 </section>
 
 </main>
-<script src="./shared-auth-v3.js?v=244"></script>
+<script src="./shared-auth-v3.js?v=245"></script>
 <script>
 const $=id=>document.getElementById(id), key='genbaThreeModule_v1';
 const prefectures=['北海道','青森県','岩手県','宮城県','秋田県','山形県','福島県','茨城県','栃木県','群馬県','埼玉県','千葉県','東京都','神奈川県','新潟県','富山県','石川県','福井県','山梨県','長野県','岐阜県','静岡県','愛知県','三重県','滋賀県','京都府','大阪府','兵庫県','奈良県','和歌山県','鳥取県','島根県','岡山県','広島県','山口県','徳島県','香川県','愛媛県','高知県','福岡県','佐賀県','長崎県','熊本県','大分県','宮崎県','鹿児島県','沖縄県'];
@@ -455,6 +455,34 @@ document.getElementById('compareFieldDataButton')?.addEventListener('click',asyn
  }catch(err){out.textContent='比較できませんでした：'+(err.message||err);}
  finally{button.disabled=false;button.textContent='端末・クラウドの差分を確認';}
 });
+async function runBrowserCompatibilityCheck(){
+ const button=document.getElementById('browserCompatibilityButton'),out=document.getElementById('browserCompatibilityResult');
+ if(button.disabled)return;
+ button.disabled=true;button.textContent='検査中…';
+ const lines=['【端末・ブラウザ互換性検査】','検査日時：'+new Date().toLocaleString('ja-JP'),'アプリ版：'+(document.querySelector('.build-version')?.textContent||'表示なし'),'User-Agent：'+navigator.userAgent,'オンライン状態：'+(navigator.onLine?'オンライン':'オフライン'),''];
+ const result=(name,ok,detail='')=>lines.push((ok?'[OK] ':'[要確認] ')+name+(detail?'：'+detail:''));
+ try{
+  try{const k='koujiCompatTest_'+Date.now();localStorage.setItem(k,'ok');const ok=localStorage.getItem(k)==='ok';localStorage.removeItem(k);result('localStorage読み書き',ok,ok?'保存・読み戻し・削除成功':'読み戻し不一致');}catch(e){result('localStorage読み書き',false,e.name+' '+e.message);}
+  try{
+   if(!window.indexedDB)throw Error('IndexedDB APIなし');
+   const dbName='koujiCompatCheck_'+Date.now();
+   const db=await new Promise((resolve,reject)=>{const req=indexedDB.open(dbName,1);req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('test'))req.result.createObjectStore('test');};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error||Error('open failed'));req.onblocked=()=>reject(Error('データベースがブロックされました'));});
+   await new Promise((resolve,reject)=>{const tx=db.transaction('test','readwrite');tx.objectStore('test').put('ok','check');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error||Error('write failed'));tx.onabort=()=>reject(tx.error||Error('write aborted'));});
+   const value=await new Promise((resolve,reject)=>{const req=db.transaction('test','readonly').objectStore('test').get('check');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error||Error('read failed'));});
+   db.close();await new Promise(resolve=>{const req=indexedDB.deleteDatabase(dbName);req.onsuccess=req.onerror=req.onblocked=()=>resolve();});
+   result('IndexedDB読み書き',value==='ok',value==='ok'?'一時データの保存・読み戻し成功':'読み戻し不一致');
+  }catch(e){result('IndexedDB読み書き',false,e.name+' '+e.message);}
+  try{if(typeof Blob!=='function'||typeof Blob.prototype.text!=='function')throw Error('Blob.text非対応');const t=await new Blob(['PDF-CHECK']).text();result('PDFデータ読み取り',t==='PDF-CHECK',t==='PDF-CHECK'?'Blob読み取り成功':'内容不一致');}catch(e){result('PDFデータ読み取り',false,e.name+' '+e.message);}
+  try{if(typeof DataTransfer!=='function')throw Error('DataTransfer非対応');const dt=new DataTransfer();if(!dt.items||typeof dt.items.add!=='function')throw Error('DataTransferItemList.add非対応');dt.items.add(new File(['x'],'check.txt',{type:'text/plain'}));result('バックアップ復元用File受け渡し',dt.files.length===1,dt.files.length===1?'File受け渡しAPI利用可能':'File追加に失敗');}catch(e){result('バックアップ復元用File受け渡し',false,e.name+' '+e.message);}
+  try{if(!('serviceWorker' in navigator))throw Error('Service Worker API非対応');const reg=await navigator.serviceWorker.getRegistration('./');result('Service Worker',!!reg,reg?'登録あり／状態 '+(reg.active?.state||reg.installing?.state||reg.waiting?.state||'不明')+'／ページ制御 '+(navigator.serviceWorker.controller?'あり':'まだなし'):'登録が見つかりません');}catch(e){result('Service Worker',false,e.name+' '+e.message);}
+  try{if(!navigator.storage?.estimate)throw Error('Storage estimate非対応');const q=await navigator.storage.estimate();result('端末ストレージ容量',true,'使用 '+(q.usage==null?'不明':Math.round(q.usage/1048576)+' MB')+'／上限 '+(q.quota==null?'不明':Math.round(q.quota/1048576)+' MB'));}catch(e){result('端末ストレージ容量',false,e.message||String(e));}
+  try{const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('共有アカウント未認証');const {data,error}=await cloud.client.from('shared_documents').select('document_key,revision,updated_at').in('document_key',['field_data','invoice_data']);if(error)throw error;const rows=Array.isArray(data)?data:[],field=rows.find(x=>x.document_key==='field_data'),invoice=rows.find(x=>x.document_key==='invoice_data');result('Supabase接続・認証',!!field&&!!invoice,'現場 revision '+(field?.revision??'未作成')+'／見積請求 revision '+(invoice?.revision??'未作成')+'／共有メンバー '+(cloud.member?.role||'確認済み'));}catch(e){result('Supabase接続・認証',false,e.message||String(e));}
+  lines.push('','注意：iPhone上のChrome・Firefoxは、ブラウザ名だけでは実際の描画エンジンを判定できません。User-Agentは判定材料であり、エンジンの証明ではありません。','この検査は読み取り確認と一時的な端末内テストのみです。クラウドデータの書き換え・削除は行いません。');
+  out.textContent=lines.join('\n');
+ }catch(e){out.textContent='検査を完了できませんでした：'+(e.message||e);}
+ finally{button.disabled=false;button.textContent='この端末・ブラウザを検査';}
+}
+document.getElementById('browserCompatibilityButton')?.addEventListener('click',runBrowserCompatibilityCheck);
 async function mergeFieldDataSafely(){
  const cloud=await window.KoujiCloudReady;if(!cloud?.ready)throw Error('クラウド認証を確認できません');
  const keys=['projects','visits','dimensions','schedules','pdfs'];
