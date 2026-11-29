@@ -847,7 +847,7 @@ async function downloadCombinedBackup(){
   const {data:invoiceDoc,error}=await cloud.client.from('shared_documents').select('revision,payload').eq('document_key','invoice_data').maybeSingle();
   if(error)throw error;if(!invoiceDoc?.payload)throw Error('クラウド上の見積・請求データが見つかりません。初回移行状態を確認してください。');
   const pdfFiles=await collectPdfBackupFiles();
-  const backup={format:'kouji-combined-backup',version:1,createdAt:new Date().toISOString(),appVersion:'v234',data:{fieldData:cloneFieldData(db),invoiceData:invoiceDoc.payload}};
+  const backup={format:'kouji-combined-backup',version:1,createdAt:new Date().toISOString(),appVersion:'v235',data:{fieldData:cloneFieldData(db),invoiceData:invoiceDoc.payload}};
   const encoder=new TextEncoder(),entries=[{name:'data.json',data:encoder.encode(JSON.stringify(backup))}];
   for(const pdf of pdfFiles){const binary=atob(pdf.base64),bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);entries.push({name:'pdfs/'+pdf.id+'.pdf',data:bytes});}
   const blob=await createStoredZip(entries),url=URL.createObjectURL(blob),a=document.createElement('a'),d=new Date(),stamp=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('');
