@@ -648,7 +648,7 @@ function base64ToPdfBlob(value){
 }
 function pdfBlobIsUsable(blob){
  if(!blob||typeof blob.size!=='number'||blob.size<8)return false;
- return blob.slice(0,1024).text().then(text=>text.startsWith('%PDF-'));
+ return blob.slice(0,1024).text().then(text=>text.includes('%PDF-'));
 }
 async function findCloudPdfForCleanup(meta,cloud){
  const id=String(meta.id||''),userId=cloud.user.id,projectId=String(meta.projectId||''),folder=userId+'/'+projectId;
