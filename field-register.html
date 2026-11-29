@@ -30,18 +30,17 @@ button.danger{background:#fff0ef;color:#a3342b;border:1px solid #f0cbc7;border-r
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
 .item{border:1px solid var(--line);border-radius:12px;padding:12px;margin:9px 0}
 .itemtop{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
-.project-card{display:grid;grid-template-columns:minmax(0,1fr) minmax(190px,auto);gap:18px;align-items:start}
+.project-card{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 18px;align-items:start}
 .project-card-main{min-width:0}
 .project-card-heading{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
 .project-card-heading>strong{min-width:0;overflow-wrap:anywhere}
-.project-card-left-actions,.project-card-status-actions{display:flex;gap:8px;flex-wrap:wrap}
-.project-card-left-actions{margin-top:14px}
-.project-card-side{display:flex;flex-direction:column;align-items:flex-end;gap:10px}
-.project-card-status-actions{justify-content:flex-end}
+.project-card-date{display:flex;justify-content:flex-end}
+.project-card-actions-row{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.project-card-left-actions,.project-card-status-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0}
 @media(max-width:560px){
  .project-card{grid-template-columns:minmax(0,1fr);gap:10px}
- .project-card-side{align-items:flex-start}
- .project-card-status-actions{justify-content:flex-start}
+ .project-card-date{justify-content:flex-start}
+ .project-card-actions-row{grid-column:1;flex-wrap:wrap;justify-content:flex-start;gap:7px}
  .project-card-left-actions,.project-card-status-actions{gap:7px}
  .project-card-left-actions button,.project-card-status-actions button{flex:0 1 auto}
 }
@@ -1058,7 +1057,7 @@ function renderProjects(){
  const pageItems=filtered.slice(from,from+PROJECTS_PER_PAGE);
  $('projectList').innerHTML=pageItems.length?pageItems.map(p=>{
   const completion=p.completedDate|| (p.completedAt?new Date(p.completedAt).toLocaleDateString('sv-SE'):'');
-  return `<div class="item project-card"><div class="project-card-main"><div class="project-card-heading"><strong>${esc(p.name)}</strong><span class="pill">ID：${esc(p.managementNo||'番号未設定')}</span></div><div class="sub">${esc(p.customer)}　${esc(p.address)}<br>現場担当者：${esc(p.assignee||'未設定')}<br>登録：${new Date(p.createdAt).toLocaleDateString('ja-JP')}${showCompleted&&completion?'<br>工事完了日：'+esc(completion.replaceAll('-','/')):''}</div><div class="project-card-left-actions"><button class="secondary" onclick="openLedger('${p.id}')">工事台帳</button><button class="primary" type="button" onclick="openProjectEstimate('${p.id}')">見積作成</button></div></div><div class="project-card-side"><div class="construction-date-badge"><span class="construction-date-label">工事日</span><strong>${esc(p.workDate?p.workDate.replaceAll('-','/'):'未定')}</strong></div><div class="project-card-status-actions"><button class="secondary" onclick="toggleCompleted('${p.id}')">${showCompleted?'未完了に戻す':'工事完了にする'}</button><button class="danger" onclick="deleteProject('${p.id}')">現場を削除</button></div></div></div>`;
+  return `<div class="item project-card"><div class="project-card-main"><div class="project-card-heading"><strong>${esc(p.name)}</strong><span class="pill">ID：${esc(p.managementNo||'番号未設定')}</span></div><div class="sub">${esc(p.customer)}　${esc(p.address)}<br>現場担当者：${esc(p.assignee||'未設定')}<br>登録：${new Date(p.createdAt).toLocaleDateString('ja-JP')}${showCompleted&&completion?'<br>工事完了日：'+esc(completion.replaceAll('-','/')):''}</div></div><div class="project-card-date"><div class="construction-date-badge"><span class="construction-date-label">工事日</span><strong>${esc(p.workDate?p.workDate.replaceAll('-','/'):'未定')}</strong></div></div><div class="project-card-actions-row"><div class="project-card-left-actions"><button class="secondary" onclick="openLedger('${p.id}')">工事台帳</button><button class="primary" type="button" onclick="openProjectEstimate('${p.id}')">見積作成</button></div><div class="project-card-status-actions"><button class="secondary" onclick="toggleCompleted('${p.id}')">${showCompleted?'未完了に戻す':'工事完了にする'}</button><button class="danger" onclick="deleteProject('${p.id}')">現場を削除</button></div></div></div>`;
  }).join(''):`<div class="empty">${showCompleted?'完了した現場はありません。':'未完了の現場はありません。'}</div>`;
  const end=Math.min(from+PROJECTS_PER_PAGE,total);
  $('projectPagination').innerHTML=total?`<span class="small" style="align-self:center">${from+1}～${end}件 / 全${total}件　（${projectPage}/${pageCount}ページ）</span><button class="secondary" ${projectPage===1?'disabled':''} onclick="changeProjectPage(-1)">前へ</button><button class="secondary" ${projectPage===pageCount?'disabled':''} onclick="changeProjectPage(1)">次へ</button>`:'';
