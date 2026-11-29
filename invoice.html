@@ -483,6 +483,6 @@ async function startPasswordlessApp(){
 }
 startPasswordlessApp().catch(err=>{alert('アプリを起動できませんでした：'+(err.message||err));console.error(err)});
 if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
-  window.addEventListener('load', () => navigator.serviceWorker.register('./service-worker.js').catch(err => console.warn('Service Worker registration failed', err)));
+  window.addEventListener('load', () => navigator.serviceWorker.register('./service-worker.js', {updateViaCache:'none'}).then(reg => reg.update()).catch(err => console.warn('Service Worker registration/update failed', err)));
 }
 </script></body></html>
