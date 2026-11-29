@@ -1155,6 +1155,7 @@ function renderProjects(){
 }
 window.deleteProject=async function(projectId){
  const project=db.projects.find(p=>p.id===projectId);if(!project)return;
+ if(!fieldCloudReady){alert('クラウド同期状態を確認できないため、現場の削除を停止しました。データは変更していません。');return;}
  const related={visits:(db.visits||[]).filter(x=>x.projectId===projectId).length,dimensions:(db.dimensions||[]).filter(x=>x.projectId===projectId).length,schedules:(db.schedules||[]).filter(x=>x.projectId===projectId).length,pdfs:(db.pdfs||[]).filter(x=>x.projectId===projectId)};
  const label='「'+(project.managementNo||'番号未設定')+' '+(project.name||'名称未設定')+'」';
  if(!confirm(label+'を削除しますか？\\n\\nこの現場に登録された訪問履歴・寸法記録・工事予定・写真PDFも削除対象になります。\\n次の画面でもう一度確認します。'))return;
@@ -1167,7 +1168,6 @@ window.deleteProject=async function(projectId){
   const paths=pdfs.map(x=>x.storagePath).filter(Boolean);
   // 先に現場と関連PDFの管理情報を削除し、クラウドへの反映を確認する。
   // 同期が保留中なら、写真PDFの実ファイルには触れずに保持する。
-  const before=cloneFieldData(db);
   db.projects=db.projects.filter(x=>x.id!==projectId);
   for(const keyName of ['visits','dimensions','schedules','pdfs'])db[keyName]=(db[keyName]||[]).filter(x=>x.projectId!==projectId);
   await save();
@@ -1241,7 +1241,7 @@ async function saveLedgerField(){
   const content=$('ledgerScheduleContent').value;project.scheduleContent=content;delete project.plannedMemo;
   const event=(db.schedules||[]).find(x=>x.projectId===projectId&&x.type==='工事');if(event)event.content=content;
   db.dimensions=(db.dimensions||[]).filter(x=>!(x.projectId===projectId&&x.memoOnly===true));
-  await save();status.textContent='自動保存しました。';
+  await save();status.textContent=localStorage.getItem(FIELD_PENDING_KEY)==='1'?'端末に保存しました。クラウド同期は保留中です。':'自動保存しました。クラウド同期済み。';
  }catch(e){status.textContent='保存できませんでした。通信状態を確認して、もう一度欄から移動してください。';}
  finally{memoSaveBusy=false;}
 }
@@ -1264,7 +1264,7 @@ async function saveLedgerScheduleDate(){
   }else db.schedules=db.schedules.filter(x=>!(x.projectId===projectId&&x.type==='工事'));
   await save();
   renderSelectedProject();
-  status.textContent='工事日・開始時刻を保存しました。';
+  status.textContent=localStorage.getItem(FIELD_PENDING_KEY)==='1'?'端末に保存しました。クラウド同期は保留中です。':'工事日・開始時刻を保存しました。クラウド同期済み。';
  }catch(e){status.textContent='保存できませんでした。通信状態を確認してください。';}
  finally{ledgerDateSaveBusy=false;}
 }
