@@ -168,7 +168,6 @@ body:has(#schedule:not(.hidden)) header .header-inner{max-width:none}
 <div id="fieldBackupStatus" class="small" role="status" aria-live="polite" style="white-space:pre-wrap;margin:10px 0"></div>
 <h3>登録済み現場</h3>
 <p class="small">登録日の新しい順に20件ずつ表示します。21～40件目以降は「次へ」で切り替えます。</p>
-<div class="actions" style="margin:12px 0"><button class="primary" type="button" onclick="location.href='./invoice.html'">見積作成</button></div>
 <input id="projectSearch" placeholder="管理ID・現場名・顧客名・住所で検索">
 <div id="projectList"></div>
 <div id="projectPagination" class="actions" aria-label="現場一覧ページ切替"></div>
@@ -997,7 +996,7 @@ function renderProjects(){
  const pageItems=filtered.slice(from,from+PROJECTS_PER_PAGE);
  $('projectList').innerHTML=pageItems.length?pageItems.map(p=>{
   const completion=p.completedDate|| (p.completedAt?new Date(p.completedAt).toLocaleDateString('sv-SE'):'');
-  return `<div class="item"><div class="itemtop"><strong>${esc(p.name)}</strong><span class="pill">ID：${esc(p.managementNo||'番号未設定')}</span><span class="construction-date-badge"><span class="construction-date-label">工事日</span><strong>${esc(p.workDate?p.workDate.replaceAll('-','/'):'未定')}</strong></span></div><div class="sub">${esc(p.customer)}　${esc(p.address)}<br>現場担当者：${esc(p.assignee||'未設定')}<br>登録：${new Date(p.createdAt).toLocaleDateString('ja-JP')}${showCompleted&&completion?'<br>工事完了日：'+esc(completion.replaceAll('-','/')):''}</div><div class="actions"><button class="secondary" onclick="openLedger('${p.id}')">工事台帳</button><button class="secondary" onclick="toggleCompleted('${p.id}')">${showCompleted?'未完了に戻す':'工事完了にする'}</button><button class="danger" onclick="deleteProject('${p.id}')">現場を削除</button></div></div>`;
+  return `<div class="item"><div class="itemtop"><strong>${esc(p.name)}</strong><span class="pill">ID：${esc(p.managementNo||'番号未設定')}</span><span class="construction-date-badge"><span class="construction-date-label">工事日</span><strong>${esc(p.workDate?p.workDate.replaceAll('-','/'):'未定')}</strong></span></div><div class="sub">${esc(p.customer)}　${esc(p.address)}<br>現場担当者：${esc(p.assignee||'未設定')}<br>登録：${new Date(p.createdAt).toLocaleDateString('ja-JP')}${showCompleted&&completion?'<br>工事完了日：'+esc(completion.replaceAll('-','/')):''}</div><div class="actions"><button class="secondary" onclick="openLedger('${p.id}')">工事台帳</button><button class="secondary" onclick="toggleCompleted('${p.id}')">${showCompleted?'未完了に戻す':'工事完了にする'}</button><button class="primary" type="button" onclick="location.href='./invoice.html'">見積作成</button><button class="danger" onclick="deleteProject('${p.id}')">現場を削除</button></div></div>`;
  }).join(''):`<div class="empty">${showCompleted?'完了した現場はありません。':'未完了の現場はありません。'}</div>`;
  const end=Math.min(from+PROJECTS_PER_PAGE,total);
  $('projectPagination').innerHTML=total?`<span class="small" style="align-self:center">${from+1}～${end}件 / 全${total}件　（${projectPage}/${pageCount}ページ）</span><button class="secondary" ${projectPage===1?'disabled':''} onclick="changeProjectPage(-1)">前へ</button><button class="secondary" ${projectPage===pageCount?'disabled':''} onclick="changeProjectPage(1)">次へ</button>`:'';
