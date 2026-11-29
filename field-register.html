@@ -631,9 +631,13 @@ function startFieldRemoteUpdates(){
   fieldRemoteChannel=cloud.client.channel('field-data-live-'+Math.random().toString(36).slice(2));
   fieldRemoteChannel.on('postgres_changes',{event:'UPDATE',schema:'public',table:'shared_documents',filter:'document_key=eq.field_data'},()=>checkRemoteFieldUpdates('リアルタイム通知')).subscribe(status=>{
    if(status==='SUBSCRIBED')checkRemoteFieldUpdates('リアルタイム再接続');
-   if(status==='CHANNEL_ERROR'||status==='TIMED_OUT')fieldSyncDiagnostics.status='リアルタイム接続が不安定です。定期確認で同期を継続します';
+   if(status==='CHANNEL_ERROR'||status==='TIMED_OUT')fieldSyncDiagnostics.status='リアルタイム接続が不安定です。15秒ごとの確認で同期を継続します';
    renderFieldSyncDiagnostics();
   });
+ }
+ if(!window.fieldRemoteVisibilityBound){
+  window.fieldRemoteVisibilityBound=true;
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkRemoteFieldUpdates('画面復帰時')});
  }
 }
 
