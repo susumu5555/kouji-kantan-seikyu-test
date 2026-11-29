@@ -1164,6 +1164,7 @@ window.deleteProject=async function(projectId){
  const button=[...document.querySelectorAll('#projectList button')].find(b=>b.getAttribute('onclick')=== "deleteProject('"+projectId+"')");
  if(button){button.disabled=true;button.textContent='削除中…';}
  try{
+  const before=cloneFieldData(db);
   const pdfs=(db.pdfs||[]).filter(x=>x.projectId===projectId);
   const paths=pdfs.map(x=>x.storagePath).filter(Boolean);
   // 先に現場と関連PDFの管理情報を削除し、クラウドへの反映を確認する。
@@ -1196,8 +1197,12 @@ window.deleteProject=async function(projectId){
   if(cleanupWarning)alert('現場と関連データのクラウド同期は完了しました。ただしPDF実ファイルの整理に一部未完了があります。\n'+cleanupWarning);
   else alert('現場と関連データを削除し、クラウドへの同期を完了しました。');
  }catch(e){
+  if(localStorage.getItem(FIELD_PENDING_KEY)!=='1'){
+   db=before;
+   try{localStorage.setItem(key,JSON.stringify(before));render();}catch(restoreError){console.error('Delete rollback failed',restoreError);}
+  }
   if(button){button.disabled=false;button.textContent='現場を削除';}
-  alert('現場を削除できませんでした。データは変更していません。\\n'+(e.message||e));
+  alert(localStorage.getItem(FIELD_PENDING_KEY)==='1'?'現場削除は端末に保存されていますが、クラウド同期は保留中です。写真PDFの実ファイルは保持しています。':'現場を削除できませんでした。保存前のデータに戻しました。\\n'+(e.message||e));
  }
 };
 window.changeProjectPage=function(delta){projectPage+=delta;renderProjects();window.scrollTo({top:0,behavior:'smooth'});};
