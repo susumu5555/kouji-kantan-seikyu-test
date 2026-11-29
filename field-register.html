@@ -825,7 +825,7 @@ async function downloadFieldBackup(auto=false){
  const status=document.getElementById('fieldBackupStatus');
  try{
   if(status)status.textContent='写真PDFの実ファイルを集めてZIPを作成しています。画面を閉じないでください。';
-  const pdfFiles=await collectPdfBackupFiles(),backup={format:'kouji-field-backup',version:3,createdAt:new Date().toISOString(),appVersion:'v226',data:cloneFieldData(db)};
+  const pdfFiles=await collectPdfBackupFiles(),backup={format:'kouji-field-backup',version:3,createdAt:new Date().toISOString(),appVersion:'v227',data:cloneFieldData(db)};
   const encoder=new TextEncoder(),entries=[{name:'data.json',data:encoder.encode(JSON.stringify(backup))}];
   for(const pdf of pdfFiles){const binary=atob(pdf.base64),bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);entries.push({name:'pdfs/'+pdf.id+'.pdf',data:bytes});}
   const blob=await createStoredZip(entries),url=URL.createObjectURL(blob),a=document.createElement('a'),d=new Date(),stamp=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('');
