@@ -152,6 +152,7 @@ body:has(#schedule:not(.hidden)) header .header-inner{max-width:none}
 <div id="pZipStatus" class="small" role="status" aria-live="polite"></div>
 <label for="pPref">都道府県</label><select id="pPref"><option value="">都道府県を選択</option></select>
 <label for="pAddress">市区町村・町域・番地・建物名</label><input id="pAddress" autocomplete="street-address" placeholder="例：福岡市博多区博多駅前1-2-3 〇〇マンション101号">
+<label for="pPhone">顧客電話番号</label><input id="pPhone" type="tel" autocomplete="tel" inputmode="tel" placeholder="例：090-1234-5678">
 <label for="pAssignee">現場担当者</label><input id="pAssignee" placeholder="担当者名">
 <div class="schedule-date-time"><div><label for="pWorkDate">工事施工日</label><div class="work-date-control"><input id="pWorkDate" type="date" min="0001-01-01" max="9999-12-31" inputmode="numeric" aria-describedby="pWorkDateHelp"><label class="work-date-undecided" for="pWorkDateUndecided"><input id="pWorkDateUndecided" type="checkbox">工事日未定</label></div><div id="pWorkDateHelp" class="small">手入力する場合、年は西暦4桁で入力してください（例：2026/11/28）。</div></div><div><label for="pScheduleTime">開始時刻</label><input id="pScheduleTime" type="time"></div></div>
 <div class="schedule-content-field"><label for="pScheduleContent">予定内容</label><textarea id="pScheduleContent" rows="6" placeholder="作業内容・持参品・連絡事項など"></textarea></div>
@@ -920,7 +921,7 @@ $('saveProject').onclick=async()=>{
   db.projects=Array.isArray(db.projects)?db.projects:[];db.schedules=Array.isArray(db.schedules)?db.schedules:[];
   let record=button.dataset.pendingId?db.projects.find(x=>x.id===button.dataset.pendingId):null;
   if(!record){const createdAt=new Date().toISOString();record={id:id(),createdAt,managementNo:nextProjectManagementNo(db.projects,createdAt)};db.projects.push(record);button.dataset.pendingId=record.id;}
-  Object.assign(record,{name,customer:$('pCustomer').value,address,postalCode:$('pZip').value.replace(/[^0-9]/g,''),assignee:$('pAssignee').value.trim(),workDate,workDateUndecided,scheduleTime:$('pScheduleTime').value,scheduleContent:$('pScheduleContent').value.trim()});
+  Object.assign(record,{name,customer:$('pCustomer').value,address,postalCode:$('pZip').value.replace(/[^0-9]/g,''),phone:$('pPhone').value.trim(),assignee:$('pAssignee').value.trim(),workDate,workDateUndecided,scheduleTime:$('pScheduleTime').value,scheduleContent:$('pScheduleContent').value.trim()});
   const existingEvent=db.schedules.find(x=>x.projectId===record.id&&x.type==='工事');
   if(workDate){if(existingEvent)Object.assign(existingEvent,{date:workDate,time:record.scheduleTime,content:record.scheduleContent});else db.schedules.push({id:id(),createdAt:new Date().toISOString(),projectId:record.id,date:workDate,time:record.scheduleTime,type:'工事',content:record.scheduleContent});}
   else db.schedules=db.schedules.filter(x=>!(x.projectId===record.id&&x.type==='工事'));
@@ -928,7 +929,7 @@ $('saveProject').onclick=async()=>{
   await save();
   delete button.dataset.pendingId;projectListMode='open';localStorage.setItem('koujiFieldProjectListMode_v1','open');projectPage=1;
   $('projectSearch').value='';
-  ['pName','pCustomer','pZip','pAddress','pAssignee','pWorkDate','pScheduleTime','pScheduleContent'].forEach(x=>$(x).value='');
+  ['pName','pCustomer','pZip','pAddress','pPhone','pAssignee','pWorkDate','pScheduleTime','pScheduleContent'].forEach(x=>$(x).value='');
   $('pWorkDateUndecided').checked=false;$('pWorkDate').disabled=false;$('pPref').value='';$('pZipStatus').textContent='';
   location.replace('./');
  }catch(e){db=before;localStorage.setItem(key,JSON.stringify(before));alert('現場を保存できませんでした。入力内容を確認して再試行してください。\n'+(e.message||e));}
@@ -979,6 +980,16 @@ let projectPage=1;
 const fieldPageParams=new URLSearchParams(location.search);
 let projectListMode=(fieldPageParams.get('list')==='completed'||fieldPageParams.get('page')==='completed'||(!fieldPageParams.has('list')&&!fieldPageParams.has('page')&&localStorage.getItem('koujiFieldProjectListMode_v1')==='completed'))?'completed':'open';
 const PROJECTS_PER_PAGE=20;
+window.openProjectEstimate=function(projectId){
+ const project=(db.projects||[]).find(x=>String(x.id)===String(projectId));
+ if(!project){alert('現場情報が見つかりません。現場一覧を更新してください。');return;}
+ try{
+  const payload={projectId:String(project.id),customerName:String(project.customer||''),address:String(project.address||''),phone:String(project.phone||'')};
+  const serialized=JSON.stringify(payload);sessionStorage.setItem('koujiEstimatePrefill_v1',serialized);
+  if(sessionStorage.getItem('koujiEstimatePrefill_v1')!==serialized)throw Error('見積情報の受け渡しを確認できません');
+  location.href='./invoice.html';
+ }catch(error){alert('見積作成画面へ情報を渡せませんでした：'+(error.message||error));}
+};
 function renderProjects(){
  const q=$('projectSearch').value.trim().toLowerCase();
  const showCompleted=projectListMode==='completed';
@@ -996,7 +1007,7 @@ function renderProjects(){
  const pageItems=filtered.slice(from,from+PROJECTS_PER_PAGE);
  $('projectList').innerHTML=pageItems.length?pageItems.map(p=>{
   const completion=p.completedDate|| (p.completedAt?new Date(p.completedAt).toLocaleDateString('sv-SE'):'');
-  return `<div class="item"><div class="itemtop"><strong>${esc(p.name)}</strong><span class="pill">ID：${esc(p.managementNo||'番号未設定')}</span><span class="construction-date-badge"><span class="construction-date-label">工事日</span><strong>${esc(p.workDate?p.workDate.replaceAll('-','/'):'未定')}</strong></span></div><div class="sub">${esc(p.customer)}　${esc(p.address)}<br>現場担当者：${esc(p.assignee||'未設定')}<br>登録：${new Date(p.createdAt).toLocaleDateString('ja-JP')}${showCompleted&&completion?'<br>工事完了日：'+esc(completion.replaceAll('-','/')):''}</div><div class="actions"><button class="secondary" onclick="openLedger('${p.id}')">工事台帳</button><button class="secondary" onclick="toggleCompleted('${p.id}')">${showCompleted?'未完了に戻す':'工事完了にする'}</button><button class="primary" type="button" onclick="location.href='./invoice.html'">見積作成</button><button class="danger" onclick="deleteProject('${p.id}')">現場を削除</button></div></div>`;
+  return `<div class="item"><div class="itemtop"><strong>${esc(p.name)}</strong><span class="pill">ID：${esc(p.managementNo||'番号未設定')}</span><span class="construction-date-badge"><span class="construction-date-label">工事日</span><strong>${esc(p.workDate?p.workDate.replaceAll('-','/'):'未定')}</strong></span></div><div class="sub">${esc(p.customer)}　${esc(p.address)}<br>現場担当者：${esc(p.assignee||'未設定')}<br>登録：${new Date(p.createdAt).toLocaleDateString('ja-JP')}${showCompleted&&completion?'<br>工事完了日：'+esc(completion.replaceAll('-','/')):''}</div><div class="actions"><button class="secondary" onclick="openLedger('${p.id}')">工事台帳</button><button class="secondary" onclick="toggleCompleted('${p.id}')">${showCompleted?'未完了に戻す':'工事完了にする'}</button><button class="primary" type="button" onclick="openProjectEstimate('${p.id}')">見積作成</button><button class="danger" onclick="deleteProject('${p.id}')">現場を削除</button></div></div>`;
  }).join(''):`<div class="empty">${showCompleted?'完了した現場はありません。':'未完了の現場はありません。'}</div>`;
  const end=Math.min(from+PROJECTS_PER_PAGE,total);
  $('projectPagination').innerHTML=total?`<span class="small" style="align-self:center">${from+1}～${end}件 / 全${total}件　（${projectPage}/${pageCount}ページ）</span><button class="secondary" ${projectPage===1?'disabled':''} onclick="changeProjectPage(-1)">前へ</button><button class="secondary" ${projectPage===pageCount?'disabled':''} onclick="changeProjectPage(1)">次へ</button>`:'';
