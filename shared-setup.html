@@ -30,6 +30,7 @@
 <button id="sharedRestoreButton" class="secondary" type="button">復元</button>
 <button id="sharedStorageButton" class="secondary" type="button">容量管理</button>
 </div>
+<div class="row"><button id="sharedPdfCleanupButton" class="secondary" type="button">開けないPDFを検査・一括整理</button></div>
 <p id="sharedToolsStatus" class="status">各機能を選択してください。</p>
 <input type="file" id="sharedRestoreFile" accept=".json,application/json" hidden>
 </div>
@@ -76,6 +77,39 @@ document.getElementById('sharedBackupButton').onclick=()=>{
  const finish=event=>{if(event.origin!==location.origin||event.data?.type!=='kouji-backup-result')return;window.removeEventListener('message',finish);frame.remove();button.disabled=false;status.textContent=event.data.ok?'バックアップを作成しました。ダウンロードフォルダを確認してください。':'バックアップを作成できませんでした。ログイン状態と写真PDFの保存状態を確認してください。';};
  window.addEventListener('message',finish);
  setTimeout(()=>{window.removeEventListener('message',finish);if(frame.isConnected){frame.remove();button.disabled=false;status.textContent='バックアップ処理が時間内に完了しませんでした。もう一度お試しください。';}},300000);
+};
+async function runPdfCleanupFrame(paramName,paramValue,messageType){
+ return new Promise((resolve,reject)=>{
+  const frame=document.createElement('iframe');frame.title='写真PDF検査・整理';frame.setAttribute('aria-hidden','true');
+  frame.style.cssText='position:fixed;width:1px;height:1px;left:-10px;bottom:0;border:0;opacity:0;pointer-events:none';
+  const url=new URL('./field-register.html',location.href);url.searchParams.set('page','cases');url.searchParams.set(paramName,paramValue);
+  const onMessage=event=>{
+   if(event.origin!==location.origin||event.source!==frame.contentWindow||event.data?.type!==messageType)return;
+   cleanup();frame.remove();if(event.data.ok)resolve(event.data.result);else reject(new Error(event.data.message||'PDF検査・整理に失敗しました'));
+  };
+  const timer=setTimeout(()=>{cleanup();frame.remove();reject(new Error('PDF検査・整理が時間内に完了しませんでした'));},300000);
+  const cleanup=()=>{clearTimeout(timer);window.removeEventListener('message',onMessage);};
+  window.addEventListener('message',onMessage);frame.src=url.toString();document.body.appendChild(frame);
+ });
+}
+document.getElementById('sharedPdfCleanupButton').onclick=async()=>{
+ const button=document.getElementById('sharedPdfCleanupButton'),status=document.getElementById('sharedToolsStatus');
+ if(button.disabled)return;button.disabled=true;
+ try{
+  status.textContent='端末とクラウドの写真PDFを検査しています。削除はまだ行いません…';
+  const scan=await runPdfCleanupFrame('pdfCleanupScan','1','kouji-pdf-cleanup-scan');
+  const items=scan.unusable||[];
+  if(!items.length){status.textContent='検査完了：開けないPDFはありません。'+(scan.repaired?.length?' クラウドから正常なPDF '+scan.repaired.length+'件を端末へ再取得しました。':'');return;}
+  const names=items.slice(0,15).map((x,i)=>(i+1)+'. '+x.fileName+' — '+x.reason).join('\\n');
+  const more=items.length>15?'\\nほか '+(items.length-15)+'件':'';
+  const ok=confirm('端末内とクラウドの両方で、正常なPDF実ファイルを確認できなかったものが '+items.length+'件あります。\\n\\n'+names+more+'\\n\\nこのPDFの管理情報を端末・クラウドから削除し、破損した実ファイルがあれば整理します。\\n正常なPDFと現場データは削除しません。\\n\\n一括整理を実行しますか？');
+  if(!ok){status.textContent='キャンセルしました。データは変更していません。';return;}
+  status.textContent='削除対象を再検査し、安全に一括整理しています…';
+  const ids=JSON.stringify(items.map(x=>x.id));
+  const result=await runPdfCleanupFrame('pdfCleanupDelete',ids,'kouji-pdf-cleanup-delete');
+  status.textContent='一括整理完了：開けないPDF '+result.removed+'件を整理しました。正常なPDFと現場データは保持しています。'+(result.pending?' クラウド同期は保留中です。同期診断を確認してください。':' クラウドへの削除記録も同期しました。');
+ }catch(error){status.textContent='検査・整理できませんでした：'+(error.message||error);}
+ finally{button.disabled=false;}
 };
 document.getElementById('sharedRestoreButton').onclick=()=>sharedRestoreInput.click();
 sharedRestoreInput.onchange=async event=>{
