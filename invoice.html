@@ -62,7 +62,7 @@
 <div id="migrationScreen" style="display:none;position:fixed;inset:0;z-index:1000;background:#f4f6f9;align-items:center;justify-content:center;padding:20px"><div style="background:#fff;border:1px solid #dce2ea;border-radius:18px;padding:22px;width:min(100%,430px)"><h2>初回データ移行</h2><p>以前の暗号化データを引き継ぐため、現在のパスワードを今回だけ入力してください。移行後はパスワード入力と自動ロックはなくなります。</p><label for="migrationPassword">現在のパスワード</label><input id="migrationPassword" type="password" autocomplete="current-password" style="width:100%;padding:14px;margin:8px 0"><button class="btn full" id="migrationButton">データを移行して開く</button><p id="migrationError" role="alert" style="color:#b42318"></p></div></div>
 <header><div class="header-inner"><div class="header-title"><h1>工事かんたん請求</h1><small>追加工事の選択・請求書・領収書</small></div><a class="home-button" href="./" aria-label="ホームに戻る">← ホームに戻る</a></div></header>
 <div class="wrap">
-<nav class="tabs no-print"><button class="tab active" data-tab="new">見積書作成</button><button class="tab" data-tab="history">見積履歴</button><button class="tab" data-tab="items">項目・料金</button><button class="tab" data-tab="settings">会社・設定</button></nav><div id="invoiceSyncWarning" class="notice hidden no-print" role="alert" style="margin:10px 0;border-color:#e2a12b;background:#fff8e6"><strong>同期保留中：端末データを保持して起動しました。</strong><p id="invoiceSyncWarningText" style="margin:6px 0"></p><a href="./shared-setup.html" style="font-weight:800;color:#1457a6">共有設定・同期診断を開く</a></div>
+<nav class="tabs no-print"><button class="tab active" data-tab="new">見積書作成</button><button class="tab" data-tab="history">見積履歴</button><button class="tab" data-tab="items">項目・料金</button><button class="tab" data-tab="settings">会社・設定</button></nav><div id="invoiceLiveStatus" class="hint no-print" role="status" aria-live="polite" style="margin:8px 2px">クラウドの更新を自動確認しています。</div><div id="invoiceSyncWarning" class="notice hidden no-print" role="alert" style="margin:10px 0;border-color:#e2a12b;background:#fff8e6"><strong>同期保留中：端末データを保持して起動しました。</strong><p id="invoiceSyncWarningText" style="margin:6px 0"></p><a href="./shared-setup.html" style="font-weight:800;color:#1457a6">共有設定・同期診断を開く</a></div>
 <section id="new" class="panel active">
 <div class="card no-print"><h2>① お客様・工事情報</h2><div class="grid"><div class="field"><label>お客様区分</label><select id="custType"><option value="個人">個人</option><option value="法人">法人</option></select></div><div class="field"><label>工事日</label><select id="workDateMode"><option value="date">日付を選択</option><option value="undecided">未定</option></select><input id="workDate" type="date" style="margin-top:7px"></div></div><div class="field"><label id="custNameLabel">お客様氏名</label><input id="custName" placeholder="例：山田 太郎"></div><div id="projectPrefillStatus" class="hint" role="status" aria-live="polite"></div><div id="corpFields" class="hidden"><div class="field"><label>登録済み法人から選択</label><select id="corpSelect"><option value="">新しい法人を入力</option></select><div class="hint">一度請求書を保存した法人は、次回からここで選べます。</div></div><div class="field"><label>部署名</label><input id="dept" placeholder="部署名（任意）"></div><div class="field"><label>担当者名</label><input id="person" placeholder="担当者名（任意）"></div></div><div class="grid"><div class="field"><label>住所</label><input id="custAddress" placeholder="住所"></div><div class="field"><label>電話番号</label><input id="custPhone" placeholder="電話番号"></div></div><div class="field"><label>工事メモ（任意）</label><textarea id="workMemo" placeholder="工事内容・連絡事項"></textarea></div></div>
 <div class="card no-print"><h2>② 追加工事を選ぶ</h2><div class="hint">工事項目をタップすると、その場で緑色の「追加済み」に変わり、カートの数量も更新されます。</div><div id="addFeedback" class="add-feedback" role="status" aria-live="polite"><span id="addFeedbackText"></span><button type="button" id="goCart">カートを見る ↓</button></div><div id="catalogCategoryTabs" class="category-tabs"></div><div id="catalog"></div><div class="card" style="margin-top:16px;background:#f8fafc"><h3 style="margin:0 0 10px">その他工事</h3><div class="field"><label for="otherWorkName">工事名</label><input id="otherWorkName" placeholder="工事名を入力"></div><div class="field"><label for="otherWorkPrice">税抜金額（円）</label><input id="otherWorkPrice" type="number" min="0" step="1" placeholder="金額を入力"></div><button class="btn full" id="addOtherWork">その他工事をカートに追加</button><p class="hint">工事名と金額は追加するたびに自由に変更できます。</p></div></div>
@@ -90,8 +90,73 @@ let data=load();let cart=[];let activeJob=null;let selectedCorporationId='';
 function normalizeData(d){d=d||{items:defaultItems,settings:{tax:10,company:'',companyAddress:'',companyPhone:'',companyEmail:'',invoiceNumber:'',estimateSubject:'工事のお見積り',invoiceSubject:'工事代'},jobs:[]};if(!Array.isArray(d.items)||!Array.isArray(d.jobs)||(d.settings!==undefined&&(!d.settings||typeof d.settings!=='object'||Array.isArray(d.settings)))||(d.corporations!==undefined&&!Array.isArray(d.corporations)))throw Error('保存データの構造が正しくありません。元データを保持したまま起動を中止しました。暗号化バックアップからの復元を確認してください。');if(d.items.some(x=>!x||typeof x!=='object'||Array.isArray(x))||d.jobs.some(x=>!x||typeof x!=='object'||Array.isArray(x))||(d.corporations||[]).some(x=>!x||typeof x!=='object'||Array.isArray(x)))throw Error('保存データに不正な項目があります。データを自動削除せず、元データを保持しました。バックアップを確認してください。');d.settings=d.settings||{tax:10,company:'',companyAddress:'',companyPhone:'',companyEmail:'',invoiceNumber:''};d.settings.companyEmail=d.settings.companyEmail||'';d.settings.invoiceNumber=d.settings.invoiceNumber||'';d.settings.estimateSubject=d.settings.estimateSubject||'工事のお見積り';d.settings.invoiceSubject=d.settings.invoiceSubject||'工事代';d.corporations=d.corporations||[];d.jobs.forEach(j=>{let c=j.customer;if(c&&c.type==='法人'&&c.name&&!d.corporations.some(x=>x.name===c.name&&x.address===c.address)){d.corporations.push({id:'corp_'+(j.id||Date.now()),...c})}});return applySampleCatalog(d)}
 function load(){let d;try{d=JSON.parse(localStorage.getItem('koujiAppData'))}catch(e){}return normalizeData(d)}
 let storageKey=null,persistQueue=Promise.resolve();
-let invoiceCloudRevision=null,invoiceCloudBusy=Promise.resolve(),invoiceCloudReady=false,invoiceCloudConflict=null;
-function persist(){const snapshot=JSON.stringify(data);try{localStorage.setItem('koujiAppData',snapshot);if(localStorage.getItem('koujiAppData')!==snapshot)throw Error('保存内容の読み戻し確認に失敗しました')}catch(e){return Promise.reject(new Error('データを保存できませんでした：'+(e.message||e)))}if(!invoiceCloudReady)return Promise.resolve();invoiceCloudBusy=invoiceCloudBusy.then(async()=>{const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('クラウド認証が切れています。再ログインしてください。');const {data:result,error}=await cloud.client.rpc('save_shared_document',{p_document_key:'invoice_data',p_payload:JSON.parse(snapshot),p_expected_revision:invoiceCloudRevision});if(error)throw error;const row=Array.isArray(result)?result[0]:result;if(!row?.revision)throw Error('クラウド保存結果を確認できません');invoiceCloudRevision=Number(row.revision);localStorage.setItem('koujiInvoiceCloudRevision_v1',String(invoiceCloudRevision));}).catch(err=>{console.error('Cloud save failed',err);alert('端末には保存しましたが、クラウド同期に失敗しました。別端末にはまだ反映されていません。\\n'+(err.message||err));throw err});return invoiceCloudBusy}
+let invoiceCloudRevision=null,invoiceCloudBusy=Promise.resolve(),invoiceCloudReady=false,invoiceCloudConflict=null,invoiceCloudBaseData=null,invoiceLocalSavePending=false,invoiceRemotePending=false,invoiceRemoteChannel=null,invoiceRemotePoll=null,invoiceRemoteCheckBusy=false;
+const INVOICE_BASE_KEY='koujiInvoiceCloudBase_v1';
+const invoiceJsonEqual=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+function mergeInvoiceNode(base,local,remote,path,conflicts){
+ if(invoiceJsonEqual(local,base))return remote;
+ if(invoiceJsonEqual(remote,base))return local;
+ if(invoiceJsonEqual(local,remote))return local;
+ const isObject=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+ if(isObject(base)&&isObject(local)&&isObject(remote)){
+  const out={},keys=new Set([...Object.keys(base),...Object.keys(local),...Object.keys(remote)]);
+  for(const key of keys){const value=mergeInvoiceNode(base[key],local[key],remote[key],path+'.'+key,conflicts);if(value!==undefined)out[key]=value;}
+  return out;
+ }
+ if(Array.isArray(base)&&Array.isArray(local)&&Array.isArray(remote)){
+  const valid=arr=>arr.every(x=>x&&typeof x==='object'&&!Array.isArray(x)&&x.id!==undefined&&x.id!==null)&&new Set(arr.map(x=>String(x.id))).size===arr.length;
+  if(!valid(base)||!valid(local)||!valid(remote)){conflicts.push(path+'（IDで照合できない配列）');return remote;}
+  const bm=new Map(base.map(x=>[String(x.id),x])),lm=new Map(local.map(x=>[String(x.id),x])),rm=new Map(remote.map(x=>[String(x.id),x]));
+  const ids=[...new Set([...remote.map(x=>String(x.id)),...local.map(x=>String(x.id)),...base.map(x=>String(x.id))])],out=[];
+  for(const id of ids){const value=mergeInvoiceNode(bm.get(id),lm.get(id),rm.get(id),path+'/'+id,conflicts);if(value!==undefined)out.push(value);}
+  return out;
+ }
+ conflicts.push(path);return remote;
+}
+function mergeInvoiceData(base,local,remote){const conflicts=[];return {merged:normalizeData(mergeInvoiceNode(base,local,remote,'invoice_data',conflicts)),conflicts};}
+function storeInvoiceConflictBackup(localPayload,remotePayload,basePayload,remoteRevision,reason){
+ const backupKey='koujiAppData_revisionConflictBackup_v1';
+ const backup=JSON.stringify({savedAt:new Date().toISOString(),localRevision:invoiceCloudRevision,cloudRevision:remoteRevision,reason,localPayload,cloudPayload:remotePayload,basePayload});
+ localStorage.setItem(backupKey,backup);if(localStorage.getItem(backupKey)!==backup)throw Error('競合データの退避確認に失敗しました');
+ invoiceCloudConflict={localRevision:invoiceCloudRevision,cloudRevision:remoteRevision,backupKey};invoiceCloudReady=false;
+ const box=document.getElementById('invoiceSyncWarning');
+ if(box){document.getElementById('invoiceSyncWarningText').textContent='端末とクラウドで同じデータが同時に変更されたため、自動統合を停止しました。端末・クラウド・変更前の3つのデータを退避しています。共有設定の同期診断で管理者が確認してください。';box.classList.remove('hidden');}
+}
+function persist(){
+ const localSnapshot=JSON.stringify(data);
+ try{localStorage.setItem('koujiAppData',localSnapshot);if(localStorage.getItem('koujiAppData')!==localSnapshot)throw Error('保存内容の読み戻し確認に失敗しました');}
+ catch(e){return Promise.reject(new Error('データを保存できませんでした：'+(e.message||e)));}
+ if(!invoiceCloudReady)return Promise.resolve();
+ invoiceLocalSavePending=true;
+ invoiceCloudBusy=invoiceCloudBusy.catch(()=>{}).then(async()=>{
+  if(!invoiceCloudReady)return;
+  const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('クラウド認証が切れています。再ログインしてください。');
+  let payload=JSON.parse(JSON.stringify(data));
+  for(let attempt=0;attempt<5;attempt++){
+   const {data:result,error}=await cloud.client.rpc('save_shared_document',{p_document_key:'invoice_data',p_payload:payload,p_expected_revision:invoiceCloudRevision});
+   if(!error){
+    const row=Array.isArray(result)?result[0]:result;if(!row?.revision)throw Error('クラウド保存結果を確認できません');
+    invoiceCloudRevision=Number(row.revision);invoiceCloudBaseData=JSON.parse(JSON.stringify(payload));
+    localStorage.setItem('koujiInvoiceCloudRevision_v1',String(invoiceCloudRevision));localStorage.setItem(INVOICE_BASE_KEY,JSON.stringify(invoiceCloudBaseData));
+    invoiceLocalSavePending=!invoiceJsonEqual(data,payload);
+    if(invoiceRemotePending&&!invoiceLocalSavePending){invoiceRemotePending=false;setTimeout(()=>checkRemoteInvoiceUpdates('保存後の更新確認'),0);}
+    return;
+   }
+   const errorText=String(error.code||'')+' '+String(error.message||error.details||'');
+   if(!/revision_conflict/i.test(errorText))throw error;
+   const latest=await cloud.client.from('shared_documents').select('revision,payload').eq('document_key','invoice_data').maybeSingle();
+   if(latest.error)throw latest.error;if(!latest.data?.payload)throw Error('競合後の最新クラウドデータを取得できません');
+   const base=invoiceCloudBaseData||JSON.parse(localStorage.getItem(INVOICE_BASE_KEY)||'null');
+   if(!base){storeInvoiceConflictBackup(payload,latest.data.payload,null,Number(latest.data.revision),'変更前データがありません');throw Error('変更前データがないため、安全な自動統合を停止しました。');}
+   const built=mergeInvoiceData(base,payload,latest.data.payload);
+   if(built.conflicts.length){storeInvoiceConflictBackup(payload,latest.data.payload,base,Number(latest.data.revision),'同じ項目への同時変更');throw Error('他端末と同じ項目が同時に変更されました。データを退避して自動統合を停止しました。');}
+   data=built.merged;payload=JSON.parse(JSON.stringify(data));localStorage.setItem('koujiAppData',JSON.stringify(data));
+   invoiceCloudRevision=Number(latest.data.revision);invoiceCloudBaseData=normalizeData(latest.data.payload);localStorage.setItem(INVOICE_BASE_KEY,JSON.stringify(invoiceCloudBaseData));
+  }
+  throw Error('他端末の更新が続いているため保存を保留しました。');
+ }).catch(err=>{console.error('Cloud save failed',err);invoiceLocalSavePending=true;if(!invoiceCloudConflict)alert('端末には保存しましたが、クラウド同期を完了できませんでした。端末データは保持しています。\\n'+(err.message||err));throw err;});
+ return invoiceCloudBusy;
+}
 async function initializeInvoiceCloud(){
  if(!window.KoujiCloudReady)throw Error('共有ログイン機能を読み込めません。ページを再読み込みしてください。');
  const cloud=await window.KoujiCloudReady;if(!cloud?.ready)throw Error('クラウド認証を確認できません');
@@ -110,14 +175,46 @@ async function initializeInvoiceCloud(){
   const backup=JSON.stringify({savedAt:new Date().toISOString(),localRevision,cloudRevision,localRaw:raw,cloudPayload:doc.payload});
   try{localStorage.setItem(backupKey,backup);if(localStorage.getItem(backupKey)!==backup)throw Error('バックアップの読み戻し確認に失敗しました');}
   catch(backupError){throw Error('同期番号の不一致を検出しました。安全用バックアップを保存できなかったため起動を停止しました。空き容量を確保してください。');}
-  data=localPayload;invoiceCloudRevision=cloudRevision;invoiceCloudReady=false;
+  data=localPayload;invoiceCloudRevision=cloudRevision;invoiceCloudBaseData=normalizeData(doc.payload);invoiceCloudReady=false;
   invoiceCloudConflict={localRevision,cloudRevision,backupKey};
   return {revision:cloudRevision,items:data.items.length,jobs:data.jobs.length,conflict:true};
  }
  data=normalizeData(doc.payload);const snapshot=JSON.stringify(data);localStorage.setItem('koujiAppData',snapshot);
  if(localStorage.getItem('koujiAppData')!==snapshot)throw Error('クラウドデータの端末保存確認に失敗しました');
- invoiceCloudRevision=cloudRevision;localStorage.setItem('koujiInvoiceCloudRevision_v1',String(cloudRevision));invoiceCloudReady=true;
+ invoiceCloudRevision=cloudRevision;invoiceCloudBaseData=JSON.parse(JSON.stringify(data));localStorage.setItem('koujiInvoiceCloudRevision_v1',String(invoiceCloudRevision));localStorage.setItem(INVOICE_BASE_KEY,JSON.stringify(invoiceCloudBaseData));invoiceCloudReady=true;
  return {revision:invoiceCloudRevision,items:data.items.length,jobs:data.jobs.length,conflict:false};
+}
+async function checkRemoteInvoiceUpdates(source='定期確認'){
+ if(invoiceRemoteCheckBusy||!invoiceCloudReady||document.visibilityState==='hidden')return;
+ invoiceRemoteCheckBusy=true;
+ try{
+  const cloud=window.KoujiCloud;if(!cloud?.ready)return;
+  const {data:doc,error}=await cloud.client.from('shared_documents').select('revision,payload').eq('document_key','invoice_data').maybeSingle();
+  if(error)throw error;if(!doc?.payload)return;
+  const remoteRevision=Number(doc.revision||0);if(remoteRevision<=Number(invoiceCloudRevision||0))return;
+  if(invoiceLocalSavePending){invoiceRemotePending=true;return;}
+  const active=document.activeElement;
+  if(active&&(['INPUT','SELECT','TEXTAREA'].includes(active.tagName)||active.isContentEditable)){invoiceRemotePending=true;return;}
+  const remote=normalizeData(doc.payload),snapshot=JSON.stringify(remote);
+  data=remote;invoiceCloudRevision=remoteRevision;invoiceCloudBaseData=JSON.parse(snapshot);
+  localStorage.setItem('koujiAppData',snapshot);localStorage.setItem('koujiInvoiceCloudRevision_v1',String(remoteRevision));localStorage.setItem(INVOICE_BASE_KEY,JSON.stringify(invoiceCloudBaseData));
+  renderCatalog();renderCart();renderCorporations();renderManage();renderHistory();
+  const status=document.getElementById('invoiceLiveStatus');if(status)status.textContent='他の端末の更新を自動反映しました（'+source+'・revision '+remoteRevision+'）';
+ }catch(error){console.warn('Invoice remote update check failed',error);}
+ finally{invoiceRemoteCheckBusy=false;}
+}
+function startInvoiceRealtimeUpdates(){
+ const cloud=window.KoujiCloud;if(!cloud?.ready||!invoiceCloudReady)return;
+ if(!invoiceRemotePoll)invoiceRemotePoll=setInterval(()=>checkRemoteInvoiceUpdates('定期確認'),15000);
+ if(!invoiceRemoteChannel&&cloud.client?.channel){
+  invoiceRemoteChannel=cloud.client.channel('invoice-data-live-'+Math.random().toString(36).slice(2));
+  invoiceRemoteChannel.on('postgres_changes',{event:'UPDATE',schema:'public',table:'shared_documents',filter:'document_key=eq.invoice_data'},()=>checkRemoteInvoiceUpdates('リアルタイム通知')).subscribe();
+ }
+ if(!window.invoiceRemoteVisibilityBound){
+  window.invoiceRemoteVisibilityBound=true;
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkRemoteInvoiceUpdates('画面復帰時')});
+  document.addEventListener('focusout',()=>{if(invoiceRemotePending&&!invoiceLocalSavePending){setTimeout(()=>{invoiceRemotePending=false;checkRemoteInvoiceUpdates('入力終了後')},250)}});
+ }
 }
 const $=id=>document.getElementById(id);const yen=n=>(Number(n)||0).toLocaleString('ja-JP')+'円';const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 function tab(name){document.querySelectorAll('.tab').forEach(b=>b.classList.toggle('active',b.dataset.tab===name));document.querySelectorAll('.panel').forEach(p=>p.classList.toggle('active',p.id===name));if(name==='history')renderHistory();if(name==='items')renderManage()}
@@ -349,7 +446,7 @@ function applyProjectEstimatePrefill(){
   if(status)status.textContent='登録済み現場の顧客情報を自動入力しました。電話番号は現場に登録されている場合のみ入力されます。';
  }catch(error){console.warn('現場情報の形式を確認できません',error);}
 }
-async function finishStartup(){await initializeInvoiceCloud();loadSettings();renderCatalog();renderCart();renderCorporations();renderManage();renderHistory();applyProjectEstimatePrefill();if(invoiceCloudConflict){const box=$('invoiceSyncWarning');$('invoiceSyncWarningText').textContent='端末 revision '+invoiceCloudConflict.localRevision+' ／ クラウド revision '+invoiceCloudConflict.cloudRevision+'。クラウドへの自動書き込みは停止しています。この端末での変更は他の端末へ同期されません。削除・更新を続けず、共有設定の同期診断で管理者が両方のデータを確認してください。端末データとクラウドデータの退避コピーを保存しています。';box.classList.remove('hidden');}}
+async function finishStartup(){await initializeInvoiceCloud();loadSettings();renderCatalog();renderCart();renderCorporations();renderManage();renderHistory();applyProjectEstimatePrefill();if(invoiceCloudReady)startInvoiceRealtimeUpdates();if(invoiceCloudConflict){const box=$('invoiceSyncWarning');$('invoiceSyncWarningText').textContent='端末 revision '+invoiceCloudConflict.localRevision+' ／ クラウド revision '+invoiceCloudConflict.cloudRevision+'。クラウドへの自動書き込みは停止しています。この端末での変更は他の端末へ同期されません。削除・更新を続けず、共有設定の同期診断で管理者が両方のデータを確認してください。端末データとクラウドデータの退避コピーを保存しています。';box.classList.remove('hidden');}}
 async function startPasswordlessApp(){
  const encrypted=localStorage.getItem('koujiAppDataEncrypted');
  if(encrypted){
