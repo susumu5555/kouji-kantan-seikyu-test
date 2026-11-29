@@ -744,7 +744,30 @@ else{location.replace('./');}
 
 document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{if(b.dataset.page==='home'){location.href='./';return;}showPage(b.dataset.page)});
 $('pWorkDateUndecided').addEventListener('change',()=>{$('pWorkDate').disabled=$('pWorkDateUndecided').checked;if($('pWorkDateUndecided').checked)$('pWorkDate').value='';});
-$('saveProject').onclick=async()=>{const button=$('saveProject');if(button.disabled)return;let name=$('pName').value.trim();if(!name)return alert('現場名を入力してください');const address=[$('pPref').value,$('pAddress').value.trim()].filter(Boolean).join('');const workDateUndecided=$('pWorkDateUndecided').checked;const workDate=workDateUndecided?'':$('pWorkDate').value;let record=button.dataset.pendingId?db.projects.find(x=>x.id===button.dataset.pendingId):null;if(!record){const createdAt=new Date().toISOString();record={id:id(),createdAt,managementNo:nextProjectManagementNo(db.projects,createdAt)};db.projects.push(record);button.dataset.pendingId=record.id;}Object.assign(record,{name,customer:$('pCustomer').value,address,postalCode:$('pZip').value.replace(/[^0-9]/g,''),assignee:$('pAssignee').value.trim(),workDate,workDateUndecided,scheduleTime:$('pScheduleTime').value,scheduleContent:$('pScheduleContent').value.trim()});db.schedules=db.schedules||[];const existingEvent=db.schedules.find(x=>x.projectId===record.id&&x.type==='工事');if(workDate){if(existingEvent)Object.assign(existingEvent,{date:workDate,time:record.scheduleTime,content:record.scheduleContent});else db.schedules.push({id:id(),createdAt:new Date().toISOString(),projectId:record.id,date:workDate,time:record.scheduleTime,type:'工事',content:record.scheduleContent});}else db.schedules=db.schedules.filter(x=>!(x.projectId===record.id&&x.type==='工事'));button.disabled=true;button.textContent='保存中…';try{await save();delete button.dataset.pendingId;projectPage=1;['pName','pCustomer','pZip','pAddress','pAssignee','pWorkDate','pScheduleTime','pScheduleContent'].forEach(x=>$(x).value='');$('pWorkDateUndecided').checked=false;$('pWorkDate').disabled=false;$('pPref').value='';$('pZipStatus').textContent='';showPage('cases')}catch(e){}finally{button.disabled=false;button.textContent='現場を登録'}};
+$('saveProject').onclick=async()=>{
+ const button=$('saveProject');if(button.disabled)return;
+ const name=$('pName').value.trim();if(!name)return alert('現場名を入力してください');
+ const address=[$('pPref').value,$('pAddress').value.trim()].filter(Boolean).join('');
+ const workDateUndecided=$('pWorkDateUndecided').checked,workDate=workDateUndecided?'':$('pWorkDate').value;
+ const before=cloneFieldData(db);
+ try{
+  db.projects=Array.isArray(db.projects)?db.projects:[];db.schedules=Array.isArray(db.schedules)?db.schedules:[];
+  let record=button.dataset.pendingId?db.projects.find(x=>x.id===button.dataset.pendingId):null;
+  if(!record){const createdAt=new Date().toISOString();record={id:id(),createdAt,managementNo:nextProjectManagementNo(db.projects,createdAt)};db.projects.push(record);button.dataset.pendingId=record.id;}
+  Object.assign(record,{name,customer:$('pCustomer').value,address,postalCode:$('pZip').value.replace(/[^0-9]/g,''),assignee:$('pAssignee').value.trim(),workDate,workDateUndecided,scheduleTime:$('pScheduleTime').value,scheduleContent:$('pScheduleContent').value.trim()});
+  const existingEvent=db.schedules.find(x=>x.projectId===record.id&&x.type==='工事');
+  if(workDate){if(existingEvent)Object.assign(existingEvent,{date:workDate,time:record.scheduleTime,content:record.scheduleContent});else db.schedules.push({id:id(),createdAt:new Date().toISOString(),projectId:record.id,date:workDate,time:record.scheduleTime,type:'工事',content:record.scheduleContent});}
+  else db.schedules=db.schedules.filter(x=>!(x.projectId===record.id&&x.type==='工事'));
+  button.disabled=true;button.textContent='保存中…';
+  await save();
+  delete button.dataset.pendingId;projectListMode='open';localStorage.setItem('koujiFieldProjectListMode_v1','open');projectPage=1;
+  $('projectSearch').value='';history.replaceState(null,'',location.pathname+'?page=cases&list=open');
+  ['pName','pCustomer','pZip','pAddress','pAssignee','pWorkDate','pScheduleTime','pScheduleContent'].forEach(x=>$(x).value='');
+  $('pWorkDateUndecided').checked=false;$('pWorkDate').disabled=false;$('pPref').value='';$('pZipStatus').textContent='';
+  showPage('cases');renderProjects();
+ }catch(e){db=before;localStorage.setItem(key,JSON.stringify(before));alert('現場を保存できませんでした。入力内容を確認して再試行してください。\n'+(e.message||e));}
+ finally{button.disabled=false;button.textContent='現場を登録';}
+};
 window.toggleCompleted=function(pid){
  const project=db.projects.find(x=>x.id===pid);if(!project)return;
  if(project.completed){
