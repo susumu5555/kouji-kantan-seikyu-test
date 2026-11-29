@@ -292,6 +292,22 @@ const cloneFieldData=value=>JSON.parse(JSON.stringify(value));
 // オブジェクトのキー順に左右されない比較。配列の順序と実際の値は維持する。
 function stableFieldJson(value){if(Array.isArray(value))return '['+value.map(stableFieldJson).join(',')+']';if(value&&typeof value==='object'){return '{'+Object.keys(value).sort().map(k=>JSON.stringify(k)+':'+stableFieldJson(value[k])).join(',')+'}';}return JSON.stringify(value);}
 function sameFieldValue(a,b){return stableFieldJson(a)===stableFieldJson(b);}
+function mergeSafeProjectCompletion(local,remote){
+ if(!local||!remote||String(local.id)!==String(remote.id))return null;
+ const allowed=new Set(['completed','completedDate','completedAt']);
+ const fields=new Set([...Object.keys(local),...Object.keys(remote)]);
+ const differences=[...fields].filter(k=>!sameFieldValue(local[k],remote[k]));
+ if(differences.some(k=>!allowed.has(k)))return null;
+ const merged={...remote};
+ for(const k of differences){
+  const lv=local[k],rv=remote[k];
+  const empty=v=>v===undefined||v===null||v==='';
+  if(!empty(lv)&&!empty(rv)&&!sameFieldValue(lv,rv))return null;
+  const value=empty(lv)?rv:lv;
+  if(value===undefined)delete merged[k];else merged[k]=value;
+ }
+ return merged;
+}
 function projectRegistrationDateKey(project){
  const date=new Date(project.createdAt||Date.now());
  const local=new Date(date.getTime()-date.getTimezoneOffset()*60000);
@@ -314,32 +330,57 @@ function nextProjectManagementNo(projects,createdAt=new Date().toISOString()){
  return dateKey+'-'+(max+1);
 }
 function rebaseFieldChanges(base,local,remote){
- const merged={...remote};
- for(const keyName of ['projects','visits','dimensions','schedules','pdfs']){
+ const merged={...remote},conflicts=[];
+ const collectionKeys=['projects','visits','dimensions','schedules','pdfs'];
+ for(const keyName of collectionKeys){
   const before=Array.isArray(base?.[keyName])?base[keyName]:[];
   const wanted=Array.isArray(local?.[keyName])?local[keyName]:[];
   const latest=Array.isArray(remote?.[keyName])?remote[keyName]:[];
-  const beforeMap=new Map(before.filter(x=>x&&x.id).map(x=>[x.id,x]));
-  const wantedMap=new Map(wanted.filter(x=>x&&x.id).map(x=>[x.id,x]));
-  const latestMap=new Map(latest.filter(x=>x&&x.id).map(x=>[x.id,x]));
-  const order=latest.filter(x=>x&&x.id).map(x=>x.id);
-  for(const oldItem of before){
-   if(!oldItem?.id)continue;
-   if(!wantedMap.has(oldItem.id))latestMap.delete(oldItem.id);
+  const mapOf=rows=>new Map(rows.filter(x=>x&&x.id!=null).map(x=>[String(x.id),x]));
+  const bm=mapOf(before),lm=mapOf(wanted),rm=mapOf(latest),result=new Map(rm);
+  const order=[...rm.keys()];
+  const ids=new Set([...bm.keys(),...lm.keys(),...rm.keys()]);
+  for(const id of ids){
+   const b=bm.get(id),l=lm.get(id),r=rm.get(id);
+   if(!b){
+    if(l&&r){
+     if(sameFieldValue(l,r))result.set(id,r);
+     else{
+      const safe=keyName==='projects'?mergeSafeProjectCompletion(l,r):null;
+      if(safe)result.set(id,safe);else conflicts.push(keyName+'/'+id+'（新規ID重複）');
+     }
+    }else if(l){result.set(id,l);if(!order.includes(id))order.push(id);}
+    continue;
+   }
+   if(!l){
+    if(!r)result.delete(id);
+    else if(sameFieldValue(r,b))result.delete(id);
+    else conflicts.push(keyName+'/'+id+'（端末削除とクラウド更新が競合）');
+    continue;
+   }
+   if(!r){
+    if(sameFieldValue(l,b))result.delete(id);
+    else conflicts.push(keyName+'/'+id+'（クラウド削除と端末更新が競合）');
+    continue;
+   }
+   const next={...r},fields=new Set([...Object.keys(b),...Object.keys(l),...Object.keys(r)]);
+   for(const field of fields){
+    const localChanged=!sameFieldValue(l[field],b[field]);
+    const remoteChanged=!sameFieldValue(r[field],b[field]);
+    if(localChanged&&remoteChanged&&!sameFieldValue(l[field],r[field])){
+     const empty=v=>v===undefined||v===null||v==='';
+     if(keyName==='projects'&&['completed','completedDate','completedAt'].includes(field)&&(empty(l[field])||empty(r[field]))){
+      const value=empty(l[field])?r[field]:l[field];
+      if(value===undefined)delete next[field];else next[field]=value;
+     }else conflicts.push(keyName+'/'+id+'/'+field);
+    }else if(localChanged){
+     if(l[field]===undefined)delete next[field];else next[field]=l[field];
+    }
+   }
+   result.set(id,next);
   }
-  for(const item of wanted){
-   if(!item?.id)continue;
-   const old=beforeMap.get(item.id);
-   if(!old){if(!latestMap.has(item.id)){latestMap.set(item.id,item);order.push(item.id);}continue;}
-   const changed=Object.keys(item).filter(k=>!sameFieldValue(item[k],old[k]));
-   if(!changed.length)continue;
-   const current=latestMap.get(item.id)||{};
-   const next={...current};
-   changed.forEach(k=>{next[k]=item[k]});
-   latestMap.set(item.id,next);
-   if(!order.includes(item.id))order.push(item.id);
-  }
-  merged[keyName]=order.filter(id=>latestMap.has(id)).map(id=>latestMap.get(id));
+  if(conflicts.length)throw new Error('同時更新の競合を検出しました。端末・クラウドのデータは上書きせず保持しています：'+conflicts.slice(0,8).join('、'));
+  merged[keyName]=order.filter(id=>result.has(id)).map(id=>result.get(id));
  }
  return merged;
 }
@@ -425,7 +466,7 @@ async function mergeFieldDataSafely(){
    for(const item of a){
     if(!item||item.id==null)throw Error(k+'にIDのないデータがあるため停止しました');
     const id=String(item.id),old=map.get(id);
-    if(old&&!sameFieldValue(old,item))conflicts.push(k+'/'+id);
+    if(old&&!sameFieldValue(old,item)){const safe=k==='projects'?mergeSafeProjectCompletion(item,old):null;if(safe)map.set(id,safe);else conflicts.push(k+'/'+id);}
     else if(!old)map.set(id,item);
    }
    merged[k]=Array.from(map.values());
@@ -600,7 +641,7 @@ async function initializeFieldCloud(){
      if(!item||item.id==null){conflicts.push(name+'（IDなし）');continue;}
      const id=String(item.id),existing=byId.get(id);
      if(!existing){byId.set(id,item);rows.push(item);localOnly[name]=(localOnly[name]||0)+1;}
-     else if(!sameFieldValue(item,existing))conflicts.push(name+'/'+id);
+     else if(!sameFieldValue(item,existing)){const safe=name==='projects'?mergeSafeProjectCompletion(item,existing):null;if(safe){byId.set(id,safe);const pos=rows.findIndex(x=>x&&String(x.id)===id);if(pos>=0)rows[pos]=safe;}else conflicts.push(name+'/'+id);}
     }
     merged[name]=rows;
    }
