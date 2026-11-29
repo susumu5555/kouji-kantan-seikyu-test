@@ -1,12 +1,17 @@
-const CACHE_NAME = 'kouji-kantan-pwa-v244';
+const CACHE_NAME = 'kouji-kantan-pwa-v245';
 const CORE = ['./','./index.html','./field-register.html','./invoice.html','./shared-setup.html','./set-password.html','./shared-auth.js','./shared-auth-v2.js','./shared-auth-v3.js','./manifest.webmanifest','./icon.svg'];
 self.addEventListener('install', event => event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(CORE)).then(() => self.skipWaiting())));
 self.addEventListener('activate', event => event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k.startsWith('kouji-kantan-pwa-') && k !== CACHE_NAME).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', event => {
  if (event.request.method !== 'GET') return;
  const requestUrl = new URL(event.request.url);
- // Supabase / CDN / external API traffic must never enter Cache Storage.
- // In particular, never serve cached shared_documents GET responses.
+ // Supabase GET requests are always sent to the network with HTTP cache disabled.
+ // They are never written to Cache Storage or served from an offline cache.
+ if (requestUrl.origin === 'https://qprwvdizoforkcccpvzz.supabase.co') {
+  event.respondWith(fetch(event.request, {cache:'no-store'}));
+  return;
+ }
+ // Other cross-origin resources are left to the browser's normal fetch handling.
  if (requestUrl.origin !== self.location.origin) return;
  event.respondWith((async () => {
   const cache = await caches.open(CACHE_NAME);
