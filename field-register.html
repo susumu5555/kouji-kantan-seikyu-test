@@ -329,7 +329,7 @@ function rebaseFieldChanges(base,local,remote){
 const FIELD_PENDING_KEY='koujiFieldPendingSync_v1';
 const FIELD_BASE_KEY='koujiFieldSyncBase_v1';
 const FIELD_FIRST_SYNC_OK_KEY='koujiFieldFirstSyncOk_v1';
-let fieldSyncTimers=[],fieldSyncWindowStarted=false,fieldSyncInProgress=false;
+let fieldSyncTimers=[],fieldSyncWindowStarted=false,fieldSyncInProgress=false;let fieldSyncRetryTimer=null,fieldSyncRetryAttempt=0;
 function updateFieldSyncState(status){fieldSyncDiagnostics.status=status;fieldSyncDiagnostics.localCounts=fieldDataCounts(db);fieldSyncDiagnostics.localRevision=Number(localStorage.getItem('koujiFieldCloudRevision_v1')||0);renderFieldSyncDiagnostics();}
 document.getElementById('manualFieldSyncButton')?.addEventListener('click',async()=>{
  const button=document.getElementById('manualFieldSyncButton');
@@ -452,6 +452,16 @@ function scheduleFieldCloudSync(){
  ];
  updateFieldSyncState('端末保存済み・クラウドへ即時同期中');
 }
+function scheduleFieldCloudRetry(){
+ if(fieldSyncRetryTimer||!fieldCloudReady||localStorage.getItem(FIELD_PENDING_KEY)!=='1')return;
+ const delays=[5000,15000,30000,60000],delay=delays[Math.min(fieldSyncRetryAttempt,delays.length-1)];
+ fieldSyncRetryAttempt++;
+ fieldSyncRetryTimer=setTimeout(()=>{fieldSyncRetryTimer=null;syncFieldCloud('通信復帰後の自動再試行')},delay);
+}
+function clearFieldCloudRetry(){
+ if(fieldSyncRetryTimer){clearTimeout(fieldSyncRetryTimer);fieldSyncRetryTimer=null;}
+ fieldSyncRetryAttempt=0;
+}
 async function syncFieldCloud(reason='同期'){
  if(!fieldCloudReady||fieldSyncInProgress||localStorage.getItem(FIELD_PENDING_KEY)!=='1')return;
  fieldSyncInProgress=true;
@@ -479,7 +489,7 @@ async function syncFieldCloud(reason='同期'){
       updateFieldSyncState('1回目同期済み・30分後に最終確認');
      }else{
       localStorage.removeItem(FIELD_PENDING_KEY);localStorage.removeItem(FIELD_BASE_KEY);localStorage.removeItem(FIELD_FIRST_SYNC_OK_KEY);
-      fieldSyncTimers.forEach(clearTimeout);fieldSyncTimers=[];fieldSyncWindowStarted=false;
+      fieldSyncTimers.forEach(clearTimeout);fieldSyncTimers=[];fieldSyncWindowStarted=false;clearFieldCloudRetry();
       updateFieldSyncState('クラウド同期済み（'+reason+'）');
      }
     }
@@ -494,7 +504,7 @@ async function syncFieldCloud(reason='同期'){
    fieldCloudRevision=Number(latest.data.revision);payload=rebaseFieldChanges(baseAtStart,localSnapshot,remote);fieldCloudBaseData=cloneFieldData(remote);
   }
   throw lastError||Error('他端末の更新が続いています');
- }catch(err){console.error('Field cloud sync failed',err);updateFieldSyncState('同期失敗・端末データ保持中：'+(err.message||err));}
+ }catch(err){console.error('Field cloud sync failed',err);updateFieldSyncState('同期失敗・端末データ保持中：'+(err.message||err));scheduleFieldCloudRetry();}
  finally{fieldSyncInProgress=false;}
 }
 const save=()=>{
@@ -637,7 +647,7 @@ function startFieldRemoteUpdates(){
  }
  if(!window.fieldRemoteVisibilityBound){
   window.fieldRemoteVisibilityBound=true;
-  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkRemoteFieldUpdates('画面復帰時')});
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){if(localStorage.getItem(FIELD_PENDING_KEY)==='1')syncFieldCloud('画面復帰後の自動再同期');else checkRemoteFieldUpdates('画面復帰時')}});
  }
 }
 
