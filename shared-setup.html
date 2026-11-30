@@ -124,6 +124,25 @@ function renderPdfDiagnostic(result){
   const title=document.createElement('strong');title.textContent=item.fileName+'（'+item.status+'）';row.appendChild(title);
   const detail=document.createElement('div');detail.style.cssText='font-size:12px;white-space:pre-wrap;margin-top:5px';detail.textContent='ID: '+item.id+'\n端末: '+item.localStatus+' ／ クラウド: '+item.cloudStatus+'\n'+item.detail+(item.storagePath?'\n登録保存先: '+item.storagePath:'')+(item.foundPath?'\n検出保存先: '+item.foundPath:'')+(item.badPaths?.length?'\n破損ファイル: '+item.badPaths.join('、'):'')+(item.cloudUserId?'\nログインユーザーID: '+item.cloudUserId:'')+(item.expectedFolder?'\n検査フォルダー: '+item.expectedFolder:'')+(item.folderListError?'\nフォルダー一覧エラー: '+item.folderListError:'')+(item.folderEntries?'\nフォルダー内ファイル: '+(item.folderEntries.map(x=>x.name).join('、')||'0件'):'')+(item.inventoryCount!==undefined?'\nユーザー領域内のPDF実体総数: '+item.inventoryCount+'件':'')+(item.inventoryCandidates?.length?'\n候補ファイル:\n'+item.inventoryCandidates.map(x=>x.path+' / '+(x.size??'サイズ不明')+' bytes / '+(x.updated_at||'更新日時不明')).join('\n'):'')+(item.inventoryErrors?.length?'\n一覧取得エラー:\n'+item.inventoryErrors.map(x=>x.path+': '+x.message).join('\n'):'')+(item.inventoryObjects?.length?'\nユーザー領域内の全PDF一覧（最大100件）:\n'+item.inventoryObjects.map(x=>x.path+' / '+(x.size??'サイズ不明')+' bytes / '+(x.updated_at||'更新日時不明')).join('\n'):'');row.appendChild(detail);
   if(item.status==='判定保留'){
+   const allCandidates=(item.inventoryObjects||[]).filter(x=>String(x.name||'').toLowerCase().endsWith('.pdf'));
+   if(allCandidates.length){
+    const same=allCandidates.filter(x=>x.folder===item.expectedFolder);
+    const ordered=[...same,...allCandidates.filter(x=>x.folder!==item.expectedFolder)];
+    const select=document.createElement('select');select.style.cssText='display:block;width:100%;margin-top:9px;padding:8px';select.appendChild(new Option('紐付けるPDF候補を選択（自動選択なし）',''));
+    for(const candidate of ordered){const opt=new Option(candidate.path+' / '+(candidate.size??'サイズ不明')+' bytes'+(candidate.folder===item.expectedFolder?' 【同じ現場フォルダー】':''),candidate.path);select.appendChild(opt);}
+    row.appendChild(select);
+    const linkButton=document.createElement('button');linkButton.type='button';linkButton.className='secondary';linkButton.textContent='選択したPDFをこの管理情報に復旧';linkButton.style.marginTop='7px';
+    linkButton.onclick=async()=>{
+     const path=select.value;if(!path){alert('先に候補PDFを選択してください');return;}
+     const candidate=ordered.find(x=>x.path===path);const sameFolder=candidate?.folder===item.expectedFolder;
+     const ok=confirm('次のPDFを「'+item.fileName+'」として復旧します。\\n\\n候補：'+path+'\\nサイズ：'+(candidate?.size??'不明')+' bytes\\n'+(sameFolder?'同じ現場フォルダー内のファイルです。':'別の現場フォルダー内のファイルです。内容が正しいことを確認してください。')+'\\n\\n端末内のPDFを復旧し、管理情報の保存先をこのパスに変更します。元のクラウドファイルは削除しません。実行しますか？');
+     if(!ok)return;linkButton.disabled=true;
+     try{const request=JSON.stringify({pdfId:item.id,path});const fixed=await runPdfCleanupFrame('pdfBackupLink',request,'kouji-pdf-backup-link');status.textContent=fixed.fileName+' を復旧しました。元のクラウドファイルは保持しています。';const refreshed=await runPdfCleanupFrame('pdfBackupDiagnose','1','kouji-pdf-backup-diagnose');latestPdfDiagnostic=refreshed;renderPdfDiagnostic(refreshed);}
+     catch(error){alert('PDFの復旧に失敗しました：'+(error.message||error));}
+     finally{linkButton.disabled=false;}
+    };
+    row.appendChild(linkButton);
+   }
    const candidates=item.inventoryCandidates?.length?item.inventoryCandidates:(item.inventoryObjects||[]);
    if(candidates.length){
     const title=document.createElement('div');title.style.cssText='font-weight:700;margin-top:9px';title.textContent=item.inventoryCandidates?.length?'同じ現場フォルダー内の候補PDF（内容確認用・自動紐付けしません）':'ほかの現場フォルダーのPDF候補（内容確認用・自動紐付けしません）';row.appendChild(title);
