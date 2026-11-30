@@ -803,7 +803,7 @@ function pdfBlobIsUsable(blob){
 async function findCloudPdfForCleanup(meta,cloud){
  const id=String(meta.id||''),userId=cloud.user.id,projectId=String(meta.projectId||''),folder=userId+'/'+projectId;
  let raw=String(meta.storagePath||'');while(raw.startsWith('/'))raw=raw.slice(1);while(raw.endsWith('/'))raw=raw.slice(0,-1);
- const normalized=raw.startsWith('field-pdfs/')?raw.slice('field-pdfs/'.length):raw;
+ let normalized=raw;while(normalized.startsWith('field-pdfs/'))normalized=normalized.slice('field-pdfs/'.length);
  const candidates=[...new Set([normalized,folder+'/'+id+'.pdf',folder+'/'+id,folder+'/'+id+'.pdf#'+(meta.fileName||''),folder+'/'+id+'#'+(meta.fileName||'')].filter(Boolean))];
  const tried=new Set(),badPaths=[];
  const tryPath=async path=>{
@@ -820,7 +820,7 @@ async function findCloudPdfForCleanup(meta,cloud){
  for(const path of candidates){const found=await tryPath(path);if(found)return{...found,badPaths};}
  const queue=[{path:'',depth:0}],visited=new Set();
  while(queue.length){
-  const current=queue.shift();if(visited.has(current.path)||current.depth>4)continue;visited.add(current.path);
+  const current=queue.shift();if(visited.has(current.path)||current.depth>12)continue;visited.add(current.path);
   let offset=0;
   while(true){
    const page=await cloud.client.storage.from('field-pdfs').list(current.path,{limit:1000,offset});
@@ -896,7 +896,7 @@ async function collectPdfBackupFiles(){
   if(!blob&&cloud?.ready){
    const userId=cloud.user.id,projectId=meta.projectId,id=String(meta.id||'');
    const raw=String(meta.storagePath||'').replace(/^\/+|\/+$/g,'');
-   const normalized=raw.startsWith('field-pdfs/')?raw.slice('field-pdfs/'.length):raw;
+   let normalized=raw;while(normalized.startsWith('field-pdfs/'))normalized=normalized.slice('field-pdfs/'.length);
    const folder=userId+'/'+projectId;
    const candidates=[...new Set([normalized,folder+'/'+id+'.pdf',folder+'/'+id,folder+'/'+id+'.pdf#'+(meta.fileName||''),folder+'/'+id+'#'+(meta.fileName||'')].filter(Boolean))];
    for(const path of candidates){
@@ -924,7 +924,7 @@ async function collectPdfBackupFiles(){
    if(!blob){
     const queue=[{path:'',depth:0}],visited=new Set();
     while(queue.length&&!blob){
-     const current=queue.shift();if(visited.has(current.path)||current.depth>4)continue;visited.add(current.path);
+     const current=queue.shift();if(visited.has(current.path)||current.depth>12)continue;visited.add(current.path);
      let offset=0;
      while(!blob){
       const page=await cloud.client.storage.from('field-pdfs').list(current.path,{limit:1000,offset});
