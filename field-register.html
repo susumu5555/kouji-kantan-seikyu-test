@@ -1930,6 +1930,15 @@ async function takeRestoreTransferFile(){
  }
  await initializeFieldCloud();
  await loadProjectEstimateLinks();
+ if(backupParams.has('pdfBackupCandidate')){
+  const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('クラウドに接続できません');
+  const path=backupParams.get('pdfBackupCandidate')||'';
+  if(!path.startsWith(String(cloud.user.id)+'/'))throw Error('ログインユーザー領域外のファイルは取得できません');
+  const result=await cloud.client.storage.from('field-pdfs').download(path);
+  if(result.error||!result.data)throw Error('候補PDFを取得できません：'+(result.error?.message||'実体なし'));
+  if(!await pdfBlobIsUsable(result.data))throw Error('候補ファイルは正常なPDFではありません');
+  window.parent.postMessage({type:'kouji-pdf-backup-candidate',ok:true,result:{blob:result.data,path,name:path.split('/').pop()}},location.origin);return;
+ }
  if(backupParams.get('pdfBackupRepair')){
   const result=await repairBackupPdfFromCloud(backupParams.get('pdfBackupRepair'));window.parent.postMessage({type:'kouji-pdf-backup-repair',ok:true,result},location.origin);return;
  }
