@@ -161,7 +161,7 @@ body:has(#schedule:not(.hidden)) header .header-inner{max-width:none}
 <body>
 <header><div class="header-inner"><h1>工事管理アプリ</h1><div class="header-actions"><span class="build-version">開発版 v270</span><a class="home-button" href="./" aria-label="ホームに戻る">← ホームに戻る</a></div></div></header>
 <main>
-<section id="syncDiagnostics" class="panel hidden" style="border-color:#8aa9bf;background:#f8fbfd"><h2>同期診断</h2><div id="syncDiagnosticsContent" class="small">クラウド情報を確認しています…</div><div class="actions" style="margin-top:12px"><button type="button" class="secondary" id="manualFieldSyncButton">今すぐクラウド同期</button><button type="button" class="secondary" id="compareFieldDataButton" style="margin-left:8px">端末・クラウドの差分を確認</button><button type="button" class="secondary" id="browserCompatibilityButton">この端末・ブラウザを検査</button></div><div id="browserCompatibilityResult" class="small" style="margin-top:12px;white-space:pre-wrap"></div><div id="fieldCompareResult" class="small" style="margin-top:12px;white-space:pre-wrap"></div></section>
+<section id="syncDiagnostics" class="panel hidden" style="border-color:#8aa9bf;background:#f8fbfd"><h2>同期診断</h2><div id="syncDiagnosticsContent" class="small">クラウド情報を確認しています…</div><div class="actions" style="margin-top:12px"><button type="button" class="secondary" id="manualFieldSyncButton">今すぐクラウド同期</button><button type="button" class="secondary" id="compareFieldDataButton" style="margin-left:8px">端末・クラウドの差分を確認</button><button type="button" class="secondary" id="adoptCloudDatesButton" style="margin-left:8px">クラウドの日付を採用して競合解消</button><button type="button" class="secondary" id="browserCompatibilityButton">この端末・ブラウザを検査</button></div><div id="browserCompatibilityResult" class="small" style="margin-top:12px;white-space:pre-wrap"></div><div id="fieldCompareResult" class="small" style="margin-top:12px;white-space:pre-wrap"></div></section>
 <section id="register" class="page hidden">
 
 <div class="panel">
@@ -431,6 +431,13 @@ document.getElementById('manualFieldSyncButton')?.addEventListener('click',async
  try{await syncFieldCloud('手動同期');}
  finally{button.disabled=false;button.textContent='今すぐクラウド同期';}
 });
+document.getElementById('adoptCloudDatesButton')?.addEventListener('click',async()=>{
+ const b=document.getElementById('adoptCloudDatesButton');if(b.disabled)return;
+ if(!confirm('クラウド側の2027年1月14日～22日を対象の現場情報・工事予定に採用します。ほかの現場・訪問・寸法・予定・PDFは削除せず統合します。実行しますか？'))return;
+ b.disabled=true;try{const x=await adoptCloudDatesAndResolveConflicts();if(x.cancelled){alert('キャンセルしました。');return;}alert('競合解消・同期完了。現場終了日 '+x.projectEnd+'／工事予定 '+x.start+'～'+x.end+'／revision '+x.revision+'／PDF '+x.counts.pdfs+'件');renderFieldSyncDiagnostics();}
+ catch(e){alert('競合解消を中止しました。データは保持しています。\n'+(e.message||e));}
+ finally{b.disabled=false;}
+});
 document.getElementById('compareFieldDataButton')?.addEventListener('click',async()=>{
  const button=document.getElementById('compareFieldDataButton'),out=document.getElementById('fieldCompareResult');
  if(button.disabled)return;
@@ -520,6 +527,21 @@ async function runBrowserCompatibilityCheck(){
  finally{button.disabled=false;button.textContent='この端末・ブラウザを検査';}
 }
 document.getElementById('browserCompatibilityButton')?.addEventListener('click',runBrowserCompatibilityCheck);
+async function adoptCloudDatesAndResolveConflicts(){
+ const cloud=await window.KoujiCloudReady;if(!cloud?.ready)throw Error('クラウド認証を確認できません');
+ const result=await cloud.client.from('shared_documents').select('revision,payload').eq('document_key','field_data').maybeSingle();
+ if(result.error)throw result.error;if(!result.data?.payload)throw Error('最新クラウドデータを取得できません');
+ const remote=result.data.payload;
+ const choices=[{key:'projects',id:'mx2m4x30hqc83',label:'現場情報'},{key:'schedules',id:'mx2m4x31x5czu',label:'工事予定'}],replacements=[];
+ for(const c of choices){const rr=(remote[c.key]||[]).find(x=>String(x.id)===c.id),lr=(db[c.key]||[]).find(x=>String(x.id)===c.id);if(!rr||!lr)throw Error(c.label+'の対象データが見つかりません');replacements.push({key:c.key,id:c.id,remote:rr});}
+ const p=replacements.find(x=>x.key==='projects').remote,q=replacements.find(x=>x.key==='schedules').remote;
+ const start=String(q.startDate||q.start_date||q.workDate||''),end=String(q.endDate||q.end_date||q.workDateEnd||''),projectEnd=String(p.workDateEnd||p.endDate||p.end_date||'');
+ if(!start.startsWith('2027-01-14')||!end.startsWith('2027-01-22')||!projectEnd.startsWith('2027-01-22'))throw Error('クラウドの日付が確認済みの2027-01-14～2027-01-22と一致しません。変更を中止しました');
+ const backup=cloneFieldData(db);
+ for(const x of replacements){const list=db[x.key],i=list.findIndex(y=>String(y.id)===x.id);list[i]=cloneFieldData(x.remote);}
+ try{const ok=await mergeFieldDataSafely();if(!ok){db=backup;return{cancelled:true};}return{cancelled:false,projectEnd,start,end,revision:fieldCloudRevision,counts:fieldDataCounts(db)};}
+ catch(e){db=backup;localStorage.setItem(key,JSON.stringify(db));throw e;}
+}
 async function mergeFieldDataSafely(){
  const cloud=await window.KoujiCloudReady;if(!cloud?.ready)throw Error('クラウド認証を確認できません');
  const keys=['projects','visits','dimensions','schedules','pdfs'];
