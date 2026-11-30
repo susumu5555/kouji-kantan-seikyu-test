@@ -1,0 +1,2285 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<script>
+/* Isolate all browser persistence for the standalone v274 release.
+   GitHub Pages subpaths share one origin with the older app. */
+(function(){
+  'use strict';
+  const prefix='koujiReleaseV274:';
+  function wrapStorage(nativeStorage){
+    return {
+      getItem(key){return nativeStorage.getItem(prefix+String(key));},
+      setItem(key,value){nativeStorage.setItem(prefix+String(key),String(value));},
+      removeItem(key){nativeStorage.removeItem(prefix+String(key));},
+      clear(){const keys=[];for(let i=0;i<nativeStorage.length;i++){const k=nativeStorage.key(i);if(k&&k.startsWith(prefix))keys.push(k);}keys.forEach(k=>nativeStorage.removeItem(k));},
+      key(index){const keys=[];for(let i=0;i<nativeStorage.length;i++){const k=nativeStorage.key(i);if(k&&k.startsWith(prefix))keys.push(k.slice(prefix.length));}return keys[index]??null;},
+      get length(){let n=0;for(let i=0;i<nativeStorage.length;i++){const k=nativeStorage.key(i);if(k&&k.startsWith(prefix))n++;}return n;}
+    };
+  }
+  try{Object.defineProperty(window,'localStorage',{configurable:true,value:wrapStorage(window.localStorage)});}catch(e){console.error('Release localStorage isolation unavailable',e);}
+  try{Object.defineProperty(window,'sessionStorage',{configurable:true,value:wrapStorage(window.sessionStorage)});}catch(e){console.error('Release sessionStorage isolation unavailable',e);}
+  try{
+    const native=window.indexedDB;
+    const proxy=new Proxy(native,{get(target,prop){
+      if(prop==='open')return (name,...args)=>target.open(prefix+String(name),...args);
+      if(prop==='deleteDatabase')return (name,...args)=>target.deleteDatabase(prefix+String(name),...args);
+      const value=Reflect.get(target,prop,target);
+      return typeof value==='function'?value.bind(target):value;
+    }});
+    Object.defineProperty(window,'indexedDB',{configurable:true,value:proxy});
+  }catch(e){console.error('Release IndexedDB isolation unavailable',e);}
+})();
+</script>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#173f59">
+<title>工事管理アプリ</title>
+<style>
+html{visibility:hidden}
+:root{--navy:#173f59;--blue:#245b78;--bg:#f3f5f7;--line:#dce2e6;--muted:#66747d;--white:#fff}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:#1c2930;font-family:system-ui,-apple-system,"Noto Sans JP",sans-serif}
+header{background:var(--navy);color:#fff;padding:20px 18px 18px}.header-inner{max-width:900px;margin:0 auto;display:flex;align-items:center;justify-content:space-between;gap:10px}
+.header-actions{display:flex;align-items:center;gap:10px}.build-version{font-size:11px;color:#d4e0e7;border:1px solid #ffffff66;border-radius:7px;padding:5px 8px;white-space:nowrap}@media(max-width:380px){.build-version{font-size:10px;padding:4px 6px}}header h1{font-size:22px;margin:0}header p{margin:0;color:#d4e0e7;font-size:13px}.home-button{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;min-height:42px;padding:9px 13px;border:1px solid #ffffff99;border-radius:10px;color:#fff;text-decoration:none;font-size:13px;font-weight:800;white-space:nowrap}.home-button:active{background:#ffffff25}@media(max-width:380px){.home-button{font-size:11px;padding:8px 9px}}
+main{max-width:900px;margin:0 auto;padding:16px}
+.notice{background:#fff8e7;border:1px solid #ead9a8;border-radius:13px;padding:12px 14px;font-size:13px;line-height:1.65;margin-bottom:14px}
+.nav{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:16px}
+.nav button{border:0;border-radius:12px;background:#dce8ee;color:var(--navy);padding:13px 5px;font-weight:700;font-size:14px}
+.nav button.active{background:var(--navy);color:white}
+.home-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}.home-action{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:9px;text-align:center;text-decoration:none;border:1px solid var(--line);border-radius:14px;background:#e8f0f4;color:var(--navy);padding:18px 10px;min-height:116px}.home-action span{font-size:27px}.home-action b{font-size:15px}.panel{background:white;border:1px solid var(--line);border-radius:16px;padding:17px;margin-bottom:14px}
+h2{font-size:19px;margin:0 0 14px}h3{font-size:15px;margin:18px 0 9px}
+label{display:block;font-size:13px;font-weight:650;margin:10px 0 5px}
+input,textarea,select{width:100%;border:1px solid #cbd4d9;border-radius:10px;padding:12px;font:inherit;background:#fff;color:#1c2930}
+input.auto-filled,select.auto-filled{background:#e8f3ff;border-color:#3985d6;box-shadow:inset 0 0 0 1px rgba(57,133,214,.16)}
+textarea{min-height:76px;resize:vertical}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+button.primary,.action{background:var(--navy);color:#fff;border:0;border-radius:10px;padding:12px 16px;font-weight:700}
+button.secondary{background:#e8eef1;color:var(--navy);border:0;border-radius:10px;padding:11px 14px;font-weight:650}
+#pZipSearch{background:#e8eef1;color:#84919a;border:0;border-radius:10px;padding:12px 14px;font-weight:700;box-shadow:none;transition:background .15s,color .15s,box-shadow .15s}
+#pZipSearch.is-ready{background:var(--navy);color:#fff;box-shadow:0 2px 5px rgba(0,0,0,.12)}
+#pZipSearch:disabled{cursor:not-allowed;opacity:1}
+button.danger{background:#fff0ef;color:#a3342b;border:1px solid #f0cbc7;border-radius:9px;padding:8px 11px}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}
+.item{border:1px solid var(--line);border-radius:12px;padding:12px;margin:9px 0}
+.itemtop{display:flex;justify-content:space-between;gap:10px;align-items:flex-start}
+.project-card{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px 18px;align-items:start}
+.project-card-main{min-width:0}
+.project-card-heading{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.project-card-heading>strong{min-width:0;overflow-wrap:anywhere}
+.project-card-date{display:flex;justify-content:flex-end}
+.project-card-actions-row{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.project-card-left-actions,.project-card-status-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0}
+.complete-action{background:#dff2e4;color:#1b6538;border:1px solid #b7dfc0;border-radius:10px;padding:11px 14px;font-weight:750}
+@media(max-width:560px){
+ .project-card{grid-template-columns:minmax(0,1fr);gap:10px}
+ .project-card-date{justify-content:flex-start}
+ .project-card-actions-row{grid-column:1;flex-wrap:wrap;justify-content:flex-start;gap:7px}
+ .project-card-left-actions{gap:6px;flex-wrap:nowrap;min-width:0}
+ .project-card-left-actions button{flex:0 1 auto;min-width:0;white-space:nowrap;padding:9px 10px;font-size:13px}
+ .project-card-status-actions{display:flex;flex-direction:column;align-items:flex-start;gap:9px}
+ .project-card-status-actions button{flex:0 1 auto}
+ .project-card-status-actions .danger{margin-top:0}
+}
+.item strong{font-size:15px}.sub{font-size:12px;color:var(--muted);line-height:1.6;margin-top:4px}
+.pill{font-size:11px;background:#edf3f6;color:#31566b;border-radius:20px;padding:4px 8px;white-space:nowrap}
+.empty{color:var(--muted);font-size:13px;padding:15px 2px}
+.small{font-size:12px;color:var(--muted)}
+.hidden{display:none!important}
+footer{text-align:center;color:var(--muted);font-size:12px;padding:12px}
+/* Full-screen calendar layout */
+body:has(#schedule:not(.hidden)) main{max-width:none;width:100%;padding:12px 16px}
+body:has(#schedule:not(.hidden)) header .header-inner{max-width:none}
+#schedule .panel{padding:18px}
+#schedule .calendar-panel{min-height:calc(100vh - 112px)}
+#schedule .calendar-head{display:grid;grid-template-columns:56px 1fr 56px;align-items:center;gap:12px;margin:4px 0 14px}
+#schedule .calendar-head strong{text-align:center;font-size:clamp(21px,2.2vw,30px)}
+#schedule .calendar-head button{height:48px;font-size:22px}
+#schedule .calendar-grid{grid-template-columns:repeat(7,minmax(0,1fr));gap:6px}
+#schedule .calendar-weekday{font-size:14px;padding:8px 0}
+#schedule .calendar-day{min-height:clamp(100px,13vh,160px);padding:9px 7px;text-align:left;display:flex;flex-direction:column;align-items:stretch;gap:5px;overflow:hidden}
+#schedule .calendar-day .daynum{font-size:16px;text-align:center}
+#schedule .calendar-day.other{background:#f5f7f8}
+#schedule .calendar-day.today .daynum{color:#176da5}
+#schedule .calendar-day.selected{background:#e7f1f8}
+#schedule .calendar-day .event-count{display:none}
+#schedule .calendar-day:after{display:none}
+#schedule .calendar-event-chip{display:block;background:#eaf3f9;border-left:4px solid #2879ad;border-radius:6px;padding:5px 6px;font-size:11px;line-height:1.35;color:#173f59;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:650;box-shadow:0 1px 2px rgba(20,45,60,.08)}
+#schedule .calendar-event-chip.type-work{background:#e1efff;border-left-color:#2878c8;color:#174d83}
+#schedule .calendar-event-chip.type-survey{background:#e6f5e9;border-left-color:#299653;color:#1b6538}
+#schedule .calendar-event-chip.type-repair{background:#fff0e2;border-left-color:#e27b25;color:#91440d}
+#schedule .calendar-event-chip.type-revisit{background:#f1eaff;border-left-color:#8554c7;color:#57318d}
+#schedule .calendar-event-chip.type-other{background:#fff7d9;border-left-color:#c69a19;color:#765b08}
+#schedule .event-type.type-work{background:#dcecff;color:#174d83}
+#schedule .event-type.type-survey{background:#dff2e4;color:#1b6538}
+#schedule .event-type.type-repair{background:#ffead8;color:#91440d}
+#schedule .event-type.type-revisit{background:#eee4ff;color:#57318d}
+#schedule .event-type.type-other{background:#fff2c2;color:#765b08}
+#schedule .calendar-day.has-events{border-color:#9dbbd0;background:#fbfdff}
+#schedule .calendar-day.selected.has-events{background:#e7f1f8}
+#schedule .calendar-color-legend{display:flex;flex-wrap:wrap;gap:7px 14px;margin-top:10px;font-size:11px;color:#52636e}
+#schedule .calendar-color-legend span{display:inline-flex;align-items:center;gap:5px}
+#schedule .calendar-color-legend i{width:10px;height:10px;border-radius:3px;display:inline-block}
+#schedule .calendar-color-legend .work{background:#2878c8}
+#schedule .calendar-color-legend .survey{background:#299653}
+#schedule .calendar-color-legend .repair{background:#e27b25}
+#schedule .calendar-color-legend .revisit{background:#8554c7}
+#schedule .calendar-color-legend .other{background:#c69a19}
+#schedule .calendar-event-chip strong{font-size:11px}
+#schedule .calendar-more{font-size:10px;color:#245b78;font-weight:700;padding:1px 4px}
+#schedule .calendar-day.has-events{border-color:#a9c7da}
+#schedule .day-heading{font-size:20px;margin-bottom:12px}
+#schedule #selectedDayEvents .item{padding:15px;margin:8px 0}
+#schedule #selectedDayEvents .itemtop strong{font-size:16px}
+#schedule #selectedDayEvents .sub{font-size:14px}
+@media(max-width:700px){
+ body:has(#schedule:not(.hidden)) main{padding:7px}
+ #schedule .panel{padding:10px;border-radius:12px}
+ #schedule .calendar-grid{gap:3px}
+ #schedule .calendar-day{min-height:88px;padding:6px 3px}
+ #schedule .calendar-day .daynum{font-size:14px}
+ #schedule .calendar-event-chip{font-size:9px;padding:3px 3px;border-left-width:2px}
+ #schedule .calendar-event-chip strong{font-size:9px}
+ #schedule .calendar-weekday{font-size:11px}
+ #schedule .calendar-head{grid-template-columns:42px 1fr 42px}
+ #schedule .calendar-head button{height:42px;min-width:42px}
+}
+@media(max-width:420px){
+ #schedule .calendar-day{min-height:76px}
+ #schedule .calendar-event-chip{font-size:8px}
+ #schedule .calendar-event-chip strong{font-size:8px}
+}
+.calendar-head{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:12px}
+.calendar-head strong{font-size:18px}
+.calendar-head button{min-width:42px}
+.calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:4px}
+.calendar-weekday{text-align:center;font-size:12px;font-weight:700;color:var(--muted);padding:7px 0}
+.calendar-day{position:relative;min-height:66px;border:1px solid var(--line);border-radius:9px;background:#fff;padding:6px 2px 4px;text-align:center;color:#1c2930}
+.calendar-day .daynum{font-size:14px;font-weight:650}
+.calendar-day.today{border:2px solid var(--blue)}
+.calendar-day.selected{background:#e7f1f8;border:2px solid var(--navy)}
+.calendar-day.other{opacity:.35}
+.calendar-day .event-count{display:block;margin:3px auto 0;font-size:10px;color:var(--navy);font-weight:700;white-space:nowrap}
+.calendar-day.has-events:after{content:"";display:block;width:5px;height:5px;border-radius:50%;background:#2675ad;margin:2px auto 0}
+.calendar-legend{display:flex;gap:14px;flex-wrap:wrap;margin-top:10px;font-size:11px;color:var(--muted)}
+.calendar-legend span{display:flex;align-items:center;gap:5px}
+.calendar-legend i{width:8px;height:8px;border-radius:50%;background:#2675ad;display:inline-block}
+.day-heading{font-size:16px;font-weight:750;margin:0 0 8px}
+.event-type{font-size:11px;border-radius:20px;background:#eaf1f5;color:#245b78;padding:4px 8px;white-space:nowrap}
+@media(max-width:420px){.calendar-day{min-height:56px}.calendar-day .event-count{font-size:9px}.calendar-grid{gap:3px}}
+
+.schedule-date-time{display:grid;grid-template-columns:1fr 1fr;gap:12px;align-items:start;margin-top:10px}
+.schedule-content-field{margin-top:14px}
+#pScheduleContent{min-height:210px;resize:vertical} #ledgerScheduleContent{min-height:280px;resize:vertical}
+@media(max-width:560px){.home-grid{grid-template-columns:1fr 1fr}.row{grid-template-columns:1fr}.schedule-date-time{grid-template-columns:1fr;gap:12px}main{padding:12px}}
+.construction-date-badge{display:inline-flex;align-items:center;gap:9px;padding:7px 13px;border-radius:9px;background:#fff1d6;border:1px solid #e9a23b;color:#783f08;box-shadow:0 1px 3px rgba(120,63,8,.12);white-space:nowrap}
+.construction-date-label{font-size:12px;font-weight:800;letter-spacing:.04em;color:#92500b}
+.construction-date-badge strong{font-size:15px;font-weight:850;color:#713900;font-variant-numeric:tabular-nums}
+@media(max-width:560px){.construction-date-badge{gap:6px;padding:6px 9px}.construction-date-badge strong{font-size:13px}.construction-date-label{font-size:11px}}
+.work-date-control{display:flex;align-items:center;gap:10px}.work-date-control>#pWorkDate{flex:1;min-width:0}.work-date-undecided{display:inline-flex!important;align-items:center;justify-content:center;gap:6px;flex:0 0 auto;white-space:nowrap;margin:0!important;padding:10px 12px;border:1px solid #e9a23b;border-radius:9px;background:#fff1d6;color:#713900;font-size:13px;font-weight:800!important;cursor:pointer}.work-date-undecided input{width:17px!important;height:17px;margin:0;accent-color:#b96a0b}@media(max-width:560px){.work-date-control{gap:6px}.work-date-undecided{padding:9px 7px;font-size:12px}}
+.undecided-projects-panel{margin:12px 0 20px;padding:14px;border:2px solid #e4a13a;border-radius:12px;background:#fff8e9}
+.undecided-projects-title{display:flex;align-items:center;gap:9px;flex-wrap:wrap;margin:0 0 10px;color:#794300;font-size:16px;font-weight:850}
+.undecided-projects-count{display:inline-flex;align-items:center;justify-content:center;min-width:28px;height:26px;padding:0 8px;border-radius:20px;background:#c66a13;color:white;font-size:13px}
+.undecided-project-card{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:11px 12px;margin-top:8px;border:1px solid #edc98e;border-radius:9px;background:#fff}
+.undecided-project-main{min-width:0}.undecided-project-name{font-weight:800;color:#49300f;overflow-wrap:anywhere}.undecided-project-meta{font-size:12px;color:#765b39;margin-top:4px;line-height:1.5}
+.undecided-project-status{display:inline-block;margin-top:5px;padding:3px 8px;border-radius:20px;background:#ffebc7;color:#854600;font-size:11px;font-weight:800}
+.undecided-project-card button{flex:0 0 auto}
+.undecided-project-empty{font-size:13px;color:#53675b}
+@media(max-width:560px){.undecided-projects-panel{padding:10px}.undecided-project-card{align-items:flex-start;flex-direction:column}.undecided-project-card button{width:100%}}
+.ledger-schedule-edit{margin:18px 0 16px;padding:14px;border:1px solid #d5e0e8;border-radius:11px;background:#f7fafc}.ledger-schedule-edit h3{margin:0 0 10px;font-size:15px;color:#173f59}.ledger-schedule-edit .schedule-date-time{margin-top:0}.ledger-schedule-edit input[type=date],.ledger-schedule-edit input[type=time]{width:100%}
+.selected-day-event-actions{display:flex;justify-content:flex-end;margin-top:10px}.selected-day-event-actions button{min-width:112px}@media(max-width:560px){.selected-day-event-actions button{width:100%}}
+.storage-panel{max-width:760px;margin:18px auto}.storage-status{font-weight:750;margin:12px 0}.storage-meter{height:18px;border-radius:20px;background:#e8edf1;overflow:hidden}.storage-meter-fill{height:100%;width:0;background:#29965b;transition:width .2s}.storage-meter-fill.warn{background:#e2a12b}.storage-meter-fill.danger{background:#d64a42}.storage-numbers{display:flex;justify-content:space-between;align-items:center;margin:9px 0 16px}.storage-numbers strong{font-size:24px}.storage-details{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin:16px 0}.storage-details>div{background:#f3f6f8;border-radius:10px;padding:12px}.storage-details span{display:block;font-size:11px;color:#66747d}.storage-details strong{display:block;margin-top:5px;font-size:15px}.storage-warning{padding:12px;border-radius:10px;margin:12px 0;font-weight:750;background:#fff3d9;color:#855000;border:1px solid #f0ce83}.storage-warning.danger{background:#fff0ef;color:#a3342b;border-color:#f0b7b2}@media(max-width:560px){.storage-details{grid-template-columns:1fr}.storage-numbers strong{font-size:20px}}
+
+/* 現場一覧：見積書表示の有無にかかわらず操作ボタンの段を固定 */
+.project-card-actions-row{
+ display:grid;
+ grid-template-columns:minmax(0,1fr);
+ justify-content:stretch;
+ align-items:start;
+ gap:10px;
+}
+.project-card-left-actions{
+ display:flex;
+ flex-wrap:nowrap;
+ align-items:center;
+ gap:8px;
+ min-width:0;
+}
+.project-card-status-actions{
+ grid-column:1;
+ display:flex;
+ flex-direction:column;
+ align-items:flex-start;
+ gap:9px;
+}
+.project-card-status-actions .danger{margin-top:0}
+@media screen and (max-device-width:600px), (max-width:560px){
+ .project-card-actions-row{
+  grid-template-columns:minmax(0,1fr);
+  flex-wrap:initial;
+  gap:10px;
+ }
+ .project-card-left-actions{
+  display:flex;
+  flex-wrap:nowrap;
+  gap:6px;
+  min-width:0;
+ }
+ .project-card-left-actions button{
+  flex:0 1 auto;
+  min-width:0;
+  white-space:nowrap;
+  padding:9px 10px;
+  font-size:13px;
+ }
+ .project-card-status-actions{
+  grid-column:1;
+  display:flex;
+  flex-direction:column;
+  align-items:flex-start;
+  gap:9px;
+ }
+}
+/* iPhone: device width based layout, including Safari desktop-site mode */
+@media screen and (max-device-width: 600px) {
+ .project-card{grid-template-columns:minmax(0,1fr);gap:10px}
+ .project-card-date{justify-content:flex-start}
+ .project-card-actions-row{grid-column:1;display:flex;flex-wrap:wrap;justify-content:flex-start;align-items:flex-start;gap:7px}
+ .project-card-left-actions{display:flex;flex-wrap:wrap;align-items:center;gap:6px;min-width:0}
+ .project-card-left-actions button{flex:0 1 auto;min-width:0;white-space:nowrap;padding:9px 10px;font-size:13px}
+ .project-card-status-actions{display:flex;flex-direction:column;align-items:flex-start;gap:9px}
+ .project-card-status-actions button{flex:0 1 auto}
+ .project-card-status-actions .danger{margin-top:0}
+}
+
+/* 最終上書き：端末別の古い指定より優先してAndroidと同じ並びに固定 */
+.project-card-actions-row{
+ display:flex!important;
+ flex-direction:column!important;
+ align-items:flex-start!important;
+ justify-content:flex-start!important;
+ flex-wrap:nowrap!important;
+ gap:10px!important;
+}
+.project-card-left-actions{
+ display:flex!important;
+ flex-direction:row!important;
+ flex-wrap:nowrap!important;
+ align-items:center!important;
+ gap:6px!important;
+ min-width:0!important;
+}
+.project-card-left-actions button{
+ flex:0 1 auto!important;
+ min-width:0!important;
+ white-space:nowrap!important;
+ padding:9px 10px!important;
+ font-size:13px!important;
+}
+.project-card-status-actions{
+ display:flex!important;
+ flex-direction:column!important;
+ align-items:flex-start!important;
+ flex-wrap:nowrap!important;
+ gap:9px!important;
+ margin:0!important;
+}
+.project-card-status-actions button{flex:0 1 auto!important}
+.project-card-status-actions .danger{margin-top:0!important}
+</style></head>
+<body>
+<header><div class="header-inner"><h1>工事管理アプリ</h1><div class="header-actions"><span class="build-version">完成版 v274</span><a class="home-button" href="./" aria-label="ホームに戻る">← ホームに戻る</a></div></div></header>
+<main>
+<section id="syncDiagnostics" class="panel hidden" style="border-color:#8aa9bf;background:#f8fbfd"><h2>同期診断</h2><div id="syncDiagnosticsContent" class="small">クラウド情報を確認しています…</div><div class="actions" style="margin-top:12px"><button type="button" class="secondary" id="manualFieldSyncButton">今すぐクラウド同期</button><button type="button" class="secondary" id="compareFieldDataButton" style="margin-left:8px">端末・クラウドの差分を確認</button><button type="button" class="secondary" id="adoptCloudDatesButton" style="margin-left:8px">クラウドの日付を採用して競合解消</button><button type="button" class="secondary" id="browserCompatibilityButton">この端末・ブラウザを検査</button></div><div id="browserCompatibilityResult" class="small" style="margin-top:12px;white-space:pre-wrap"></div><div id="fieldCompareResult" class="small" style="margin-top:12px;white-space:pre-wrap"></div></section>
+<section id="register" class="page hidden">
+
+<div class="panel">
+<h2>新規登録</h2>
+<div class="row"><div><label>現場名 *</label><input id="pName" placeholder="例：山田様 エアコン取付"></div><div><label>顧客名</label><input id="pCustomer" placeholder="例：山田様"></div></div>
+<div class="row"><div><label for="pZip">郵便番号</label><input id="pZip" inputmode="numeric" pattern="[0-9]{7}" maxlength="7" autocomplete="postal-code" placeholder="郵便番号7桁"></div><div style="display:flex;align-items:end"><button class="secondary" id="pZipSearch" type="button" style="width:100%" disabled>住所を自動入力</button></div></div>
+<div id="pZipStatus" class="small" role="status" aria-live="polite"></div>
+<label for="pPref">都道府県</label><select id="pPref"><option value="">都道府県を選択</option></select>
+<label for="pAddress">市区町村・町域・番地・建物名</label><input id="pAddress" autocomplete="street-address" placeholder="例：福岡市博多区博多駅前1-2-3 〇〇マンション101号">
+<label for="pPhone">顧客電話番号</label><input id="pPhone" type="tel" autocomplete="tel" inputmode="tel" placeholder="例：090-1234-5678">
+<label for="pAssignee">現場担当者</label><input id="pAssignee" placeholder="担当者名">
+<div class="schedule-date-time"><div><label for="pWorkDate">工事開始日</label><input id="pWorkDate" type="date" min="0001-01-01" max="9999-12-31" inputmode="numeric" aria-describedby="pWorkDateHelp"><div id="pWorkDateHelp" class="small">1日だけの場合は終了日を空欄にしてください。</div></div><div><label for="pWorkDateEnd">工事終了日</label><input id="pWorkDateEnd" type="date" min="0001-01-01" max="9999-12-31" inputmode="numeric"></div></div><div class="schedule-date-time"><div><label for="pScheduleTime">開始時刻</label><input id="pScheduleTime" type="time"></div><div><label class="work-date-undecided" for="pWorkDateUndecided"><input id="pWorkDateUndecided" type="checkbox">工事日未定</label></div></div>
+<div class="schedule-content-field"><label for="pScheduleContent">予定内容</label><textarea id="pScheduleContent" rows="6" placeholder="作業内容・持参品・連絡事項など"></textarea></div>
+<div class="small">工事日が決まっている場合はカレンダーに登録されます。未定の場合は「工事日未定」にチェックしてください。</div>
+<div class="actions"><button class="primary" id="saveProject">現場を登録</button><button class="secondary" onclick="location.href='./'">ホームへ戻る</button></div>
+</div>
+</section>
+
+<section id="cases" class="page hidden">
+
+<input type="file" id="fieldRestoreFile" accept=".zip,.json,application/zip,application/json" hidden>
+<div class="panel">
+<h2 id="casesTitle">未完了現場</h2>
+<div id="fieldBackupStatus" class="small" role="status" aria-live="polite" style="white-space:pre-wrap;margin:10px 0"></div>
+<h3>登録済み現場</h3>
+<p class="small">登録日の新しい順に20件ずつ表示します。21～40件目以降は「次へ」で切り替えます。</p>
+<input id="projectSearch" placeholder="管理ID・現場名・顧客名・住所・電話番号で検索">
+<div id="projectList"></div>
+<div id="projectPagination" class="actions" aria-label="現場一覧ページ切替"></div>
+</div>
+</section>
+
+<section id="ledger" class="page hidden">
+<div class="actions"><button class="secondary" data-page="cases">← 案件・工事台帳に戻る</button></div>
+<div class="panel">
+<h2>工事台帳（寸法記録）</h2>
+<div id="ledgerProjectHeading" class="small"></div>
+<select id="dProject" hidden aria-hidden="true" tabindex="-1"></select>
+<div id="ledgerProjectEdit" class="item" style="background:#f8fafb">
+ <h3 style="margin:0 0 10px">現場情報の編集</h3>
+ <label for="ledgerCustomer">顧客名</label><input id="ledgerCustomer" autocomplete="name" placeholder="顧客名">
+ <label for="ledgerAddress">住所</label><input id="ledgerAddress" autocomplete="street-address" placeholder="住所">
+ <label for="ledgerPhone">顧客電話番号</label><input id="ledgerPhone" type="tel" autocomplete="tel" inputmode="tel" placeholder="例：090-1234-5678">
+ <label for="ledgerAssignee">現場担当者</label><input id="ledgerAssignee" placeholder="現場担当者">
+ <div id="ledgerProjectDetailsStatus" class="small" role="status" aria-live="polite" style="margin-top:10px">入力すると自動保存されます。</div>
+</div><div id="selectedProjectInfo" class="item empty">現場を選択すると、現場情報がここに表示されます。</div>
+<div id="projectPdfList"></div>
+<div id="pdfSaveStatus" class="small" aria-live="polite"></div>
+<div id="dimensionList" hidden aria-hidden="true"></div>
+
+
+<input id="dDate" type="hidden" value=""><input id="dLabel" type="hidden" value="予定内容"><input id="dValue" type="hidden" value=""><input id="dUnit" type="hidden" value=""><button id="saveDimension" type="button" hidden aria-hidden="true" tabindex="-1"></button>
+<div class="ledger-schedule-edit">
+ <h3>工事予定の変更</h3>
+ <div class="schedule-date-time">
+  <div><label for="ledgerWorkDate">工事開始日</label><input id="ledgerWorkDate" type="date" min="0001-01-01" max="9999-12-31"></div><div><label for="ledgerWorkDateEnd">工事終了日</label><input id="ledgerWorkDateEnd" type="date" min="0001-01-01" max="9999-12-31"></div><div><label class="work-date-undecided" for="ledgerWorkDateUndecided"><input id="ledgerWorkDateUndecided" type="checkbox">工事日未定</label></div>
+  <div><label for="ledgerScheduleTime">開始時刻</label><input id="ledgerScheduleTime" type="time"></div>
+ </div>
+ <div id="ledgerWorkDateStatus" class="small" aria-live="polite">変更すると自動保存されます。</div>
+</div>
+<label for="ledgerScheduleContent">予定内容</label><textarea id="ledgerScheduleContent" rows="8" placeholder="作業内容・持参品・連絡事項など"></textarea>
+<div id="scheduleContentSaveStatus" class="small" aria-live="polite">入力すると自動保存されます。</div>
+</div>
+
+
+</section>
+
+<section id="storage" class="page hidden">
+<div class="panel storage-panel">
+ <h2>クラウド容量管理</h2>
+ <p class="small">写真PDFの保存量はこの画面で集計します。データベース容量と月間通信量は、アプリの接続キーでは安全かつ正確に取得できないため、Supabase公式管理画面で確認します。</p>
+ <h3>① 写真PDFのクラウド保存容量</h3>
+ <div id="storageUsageStatus" class="storage-status">容量を確認しています…</div>
+ <div class="storage-meter"><div id="storageUsageBar" class="storage-meter-fill"></div></div>
+ <div class="storage-numbers"><strong id="storageUsageText">--</strong><span id="storageUsagePercent">--</span></div>
+ <div id="storageWarning" class="storage-warning hidden" role="status"></div>
+ <div class="storage-details">
+  <div><span>保存ファイル数</span><strong id="storageFileCount">--</strong></div>
+  <div><span>1ファイルの上限</span><strong>50MB</strong></div>
+  <div><span>無料プランの保存容量</span><strong>1GB</strong></div>
+ </div>
+ <div class="small" id="storageCheckedAt">未確認</div>
+ <div class="actions"><button class="primary" id="refreshStorageUsage" type="button">写真PDF容量を再確認</button></div>
+ <hr style="margin:22px 0;border:0;border-top:1px solid #dce3e8">
+ <h3>② データベース容量</h3>
+ <div id="databaseUsageStatus" class="storage-status" role="status" aria-live="polite">実使用量を取得しています…</div>
+ <div class="storage-meter"><div id="databaseUsageBar" class="storage-meter-fill"></div></div>
+ <div class="storage-numbers"><strong id="databaseUsageText">--</strong><span id="databaseUsagePercent">--</span></div>
+ <div id="databaseUsageWarning" class="storage-warning hidden" role="status"></div>
+ <div class="storage-details"><div><span>無料プランの目安</span><strong>500MB</strong></div><div><span>対象</span><strong>現場・見積等</strong></div></div>
+ <div class="small" id="databaseUsageCheckedAt">未確認</div>
+ <div class="storage-details" style="grid-template-columns:1fr 1fr">
+  <div><span>登録済み最大現場の推定容量</span><strong id="largestProjectBytes">取得中…</strong></div>
+  <div><span>最大現場を365件追加した場合</span><strong id="annualProjectBytes">取得中…</strong></div>
+ </div>
+ <div id="annualCapacityStatus" class="storage-status" role="status" aria-live="polite">年間保存見込みを計算しています…</div>
+ <div class="small" id="annualCapacityCheckedAt">未確認</div>
+ <p class="small">登録済み現場のうち最大の現場データ（現場情報・訪問・寸法・予定・PDF管理情報）を基準に、同規模の現場を365件追加した場合の概算です。見積・請求データやDB内部の管理領域の増加は別途考慮が必要です。履歴は自動削除しません。</p>
+ <p class="small">現場情報、顧客情報、訪問履歴、寸法記録、工事予定、見積・請求データなどを含むデータベース全体の実測値です。Supabaseの集計更新タイミングとは差が出る場合があります。</p>
+ <h3>③ 月間通信量（Egress）</h3>
+ <div id="egressUsageStatus" class="storage-warning">実使用量をアプリ内へ安全に自動表示する公式APIを確認できていません。Supabase管理画面で確認してください。</div>
+ <div class="storage-details"><div><span>無料プラン・未キャッシュ</span><strong>5GB/月</strong></div><div><span>無料プラン・キャッシュ</span><strong>5GB/月</strong></div></div>
+ <p class="small">PDFの表示・ダウンロード、現場や見積データの読み込みなど、クラウドから端末へ転送された通信が対象です。</p>
+ <div class="actions"><a class="primary" href="https://supabase.com/dashboard/project/tgkfsvlxxswjriifvtwi/usage" target="_blank" rel="noopener" style="display:inline-block;text-decoration:none;padding:12px 16px;border-radius:9px">Supabaseで容量・通信量を確認</a></div>
+ <p class="small">※無料プランの公称上限を表示しています。実際の契約プラン・使用量・請求状況はSupabase管理画面が正式な確認先です。写真PDF容量の集計値は、Storage内ファイル一覧の現在値であり、請求用の期間平均値とは異なる場合があります。</p>
+ <div class="actions"><button class="secondary" data-page="home" type="button">ホームに戻る</button></div>
+</div>
+</section>
+
+<section id="schedule" class="page hidden">
+<div class="panel calendar-panel">
+<h2>工事日カレンダー</h2>
+<div id="undecidedProjectsPanel" class="undecided-projects-panel"></div>
+<div class="calendar-head">
+<button class="secondary" id="prevMonth" type="button" aria-label="前の月">‹</button>
+<strong id="calendarMonth"></strong>
+<button class="secondary" id="nextMonth" type="button" aria-label="次の月">›</button>
+</div>
+<div class="calendar-grid" id="calendarGrid"></div>
+
+</div>
+<div class="panel">
+<h3 class="day-heading" id="selectedDateHeading">選択日の予定</h3>
+<div id="selectedDayEvents"></div>
+</div>
+
+</section>
+
+</main>
+<script src="./shared-auth-v3.js?v=274-release"></script>
+<script>
+const $=id=>document.getElementById(id), key='genbaThreeModule_v1';
+const prefectures=['北海道','青森県','岩手県','宮城県','秋田県','山形県','福島県','茨城県','栃木県','群馬県','埼玉県','千葉県','東京都','神奈川県','新潟県','富山県','石川県','福井県','山梨県','長野県','岐阜県','静岡県','愛知県','三重県','滋賀県','京都府','大阪府','兵庫県','奈良県','和歌山県','鳥取県','島根県','岡山県','広島県','山口県','徳島県','香川県','愛媛県','高知県','福岡県','佐賀県','長崎県','熊本県','大分県','宮崎県','鹿児島県','沖縄県'];
+prefectures.forEach(p=>{const o=document.createElement('option');o.value=p;o.textContent=p;$('pPref').appendChild(o)});
+const updateZipButton=()=>{const ready=/^\d{7}$/.test($('pZip').value);$('pZipSearch').disabled=!ready;$('pZipSearch').classList.toggle('is-ready',ready);};
+$('pZip').addEventListener('input',()=>{const cleaned=$('pZip').value.replace(/\D/g,'').slice(0,7);if($('pZip').value!==cleaned)$('pZip').value=cleaned;$('pPref').classList.remove('auto-filled');$('pAddress').classList.remove('auto-filled');updateZipButton();});
+updateZipButton();
+$('pZipSearch').onclick=()=>{
+ const zip=$('pZip').value.replace(/[^0-9]/g,'');
+ if(!/^\d{7}$/.test(zip)){$('pZipStatus').textContent='郵便番号は7桁で入力してください。';return}
+ const button=$('pZipSearch');button.disabled=true;$('pZipStatus').textContent='住所を検索しています…';
+ const cb='genbaZip_'+Date.now()+'_'+Math.floor(Math.random()*100000),script=document.createElement('script');let done=false;
+ const timer=setTimeout(()=>finish(null,'検索がタイムアウトしました。時間をおいて再試行してください。'),15000);
+ function finish(data,error){if(done)return;done=true;clearTimeout(timer);delete window[cb];script.remove();updateZipButton();
+  if(error){$('pZipStatus').textContent=error;return}
+  if(!data||data.status!==200){$('pZipStatus').textContent=data?.message||'住所検索に失敗しました。';return}
+  if(!data.results?.length){$('pZipStatus').textContent='該当する住所がありません。住所を手入力してください。';return}
+  const r=data.results[0];$('pPref').value=r.address1||'';$('pAddress').value=[r.address2,r.address3].filter(Boolean).join('');$('pPref').classList.add('auto-filled');$('pAddress').classList.add('auto-filled');
+  $('pZipStatus').textContent=data.results.length>1?'複数候補があります。最初の候補を入力しました。町域を確認してください。':'住所を入力しました。番地・建物名を確認してください。';
+ }
+ window[cb]=data=>finish(data,null);script.onerror=()=>finish(null,'住所検索サービスに接続できませんでした。');
+ script.src='https://zipcloud.ibsnet.co.jp/api/search?zipcode='+encodeURIComponent(zip)+'&callback='+encodeURIComponent(cb);document.head.appendChild(script);
+};
+['pPref','pAddress'].forEach(id=>$(id).addEventListener('input',()=>$(id).classList.remove('auto-filled')));
+
+let db=JSON.parse(localStorage.getItem(key)||'{"projects":[],"visits":[],"dimensions":[],"schedules":[]}');
+if(!Array.isArray(db.pdfs))db.pdfs=[];
+let fieldCloudRevision=null,fieldCloudQueue=Promise.resolve(),fieldCloudReady=false,fieldCloudBaseData=null;
+let fieldSyncDiagnostics={status:'確認中',localRevision:0,cloudRevision:null,localCounts:null,cloudCounts:null,backupKey:null};
+const fieldDataCounts=data=>({projects:Array.isArray(data?.projects)?data.projects.length:0,visits:Array.isArray(data?.visits)?data.visits.length:0,dimensions:Array.isArray(data?.dimensions)?data.dimensions.length:0,schedules:Array.isArray(data?.schedules)?data.schedules.length:0,pdfs:Array.isArray(data?.pdfs)?data.pdfs.length:0});
+function renderFieldSyncDiagnostics(){const el=document.getElementById('syncDiagnosticsContent');if(!el)return;const syncButton=document.getElementById('manualFieldSyncButton');if(syncButton){const blocked=!fieldCloudReady;syncButton.disabled=blocked;syncButton.textContent=blocked?'同期保留中（データ確認が必要）':'今すぐクラウド同期';syncButton.title=blocked?'端末とクラウドの更新差があるため、安全確認まで同期を停止しています。':'';}const d=fieldSyncDiagnostics;const fmt=x=>x?'現場 '+x.projects+'件／訪問 '+x.visits+'件／寸法 '+x.dimensions+'件／予定 '+x.schedules+'件／PDF '+x.pdfs+'件':'未取得';const stamp=localStorage.getItem('koujiFieldLastSyncAt_v1');const stampText=stamp?'\n最終同期成功：'+new Date(Number(stamp)).toLocaleString('ja-JP'):'\n最終同期成功：まだありません';const cloud=window.KoujiCloud;const rawUrl=cloud?.client?.supabaseUrl||'';let endpoint='取得不可';try{if(rawUrl)endpoint=new URL(rawUrl).host;}catch(_){}const member=cloud?.member;const uid=String(cloud?.user?.id||'');const identity=cloud?'\n接続先：'+endpoint+'\n共有メンバー：'+(member?.display_name||'表示名なし')+'／'+(member?.role||'権限不明')+'／ID末尾 '+(uid?uid.slice(-8):'不明'):'\n接続先：未ログイン';el.textContent='状態：'+d.status+'\n端末：revision '+d.localRevision+'\n'+fmt(d.localCounts)+'\nクラウド：revision '+(d.cloudRevision===null?'未取得':d.cloudRevision)+'\n'+fmt(d.cloudCounts)+stampText+identity+(d.backupKey?'\n端末データ退避先：'+d.backupKey:'');}
+const cloneFieldData=value=>JSON.parse(JSON.stringify(value));
+// オブジェクトのキー順に左右されない比較。配列の順序と実際の値は維持する。
+function stableFieldJson(value){if(Array.isArray(value))return '['+value.map(stableFieldJson).join(',')+']';if(value&&typeof value==='object'){return '{'+Object.keys(value).sort().map(k=>JSON.stringify(k)+':'+stableFieldJson(value[k])).join(',')+'}';}return JSON.stringify(value);}
+function sameFieldValue(a,b){return stableFieldJson(a)===stableFieldJson(b);}
+function mergeSafeProjectCompletion(local,remote){
+ if(!local||!remote||String(local.id)!==String(remote.id))return null;
+ const allowed=new Set(['completed','completedDate','completedAt']);
+ const fields=new Set([...Object.keys(local),...Object.keys(remote)]);
+ const differences=[...fields].filter(k=>!sameFieldValue(local[k],remote[k]));
+ if(differences.some(k=>!allowed.has(k)))return null;
+ const merged={...remote};
+ for(const k of differences){
+  const lv=local[k],rv=remote[k];
+  const empty=v=>v===undefined||v===null||v==='';
+  if(!empty(lv)&&!empty(rv)&&!sameFieldValue(lv,rv))return null;
+  const value=empty(lv)?rv:lv;
+  if(value===undefined)delete merged[k];else merged[k]=value;
+ }
+ return merged;
+}
+function projectRegistrationDateKey(project){
+ const date=new Date(project.createdAt||Date.now());
+ const local=new Date(date.getTime()-date.getTimezoneOffset()*60000);
+ return local.toISOString().slice(0,10).replaceAll('-','');
+}
+function assignMissingProjectNumbers(projects){
+ const sorted=[...projects].sort((a,b)=>String(a.createdAt||'').localeCompare(String(b.createdAt||''))||String(a.id).localeCompare(String(b.id)));
+ const counters=new Map();
+ for(const p of sorted){
+  const dateKey=projectRegistrationDateKey(p);
+  const match=String(p.managementNo||'').match(/^([0-9]{8})-([0-9]+)$/);
+  if(match){const n=Number(match[2]);counters.set(match[1],Math.max(counters.get(match[1])||0,n));}
+  else{const next=(counters.get(dateKey)||0)+1;counters.set(dateKey,next);p.managementNo=dateKey+'-'+next;}
+ }
+ return projects;
+}
+function nextProjectManagementNo(projects,createdAt=new Date().toISOString()){
+ const date=new Date(createdAt),local=new Date(date.getTime()-date.getTimezoneOffset()*60000),dateKey=local.toISOString().slice(0,10).replaceAll('-','');
+ const max=(projects||[]).reduce((n,p)=>{const prefix=dateKey+'-';const value=String(p.managementNo||'');const suffix=value.startsWith(prefix)?Number(value.slice(prefix.length)):0;return Number.isFinite(suffix)?Math.max(n,suffix):n;},0);
+ return dateKey+'-'+(max+1);
+}
+function mergeSafeRecordFields(local,remote){
+ if(!local||typeof local!=='object'||!remote||typeof remote!=='object')return null;
+ const merged={...remote},fields=new Set([...Object.keys(local),...Object.keys(remote)]);
+ const empty=value=>value===undefined||value===null||value==='';
+ for(const field of fields){
+  const left=local[field],right=remote[field];
+  if(sameFieldValue(left,right))continue;
+  if(empty(left)&&!empty(right))continue;
+  if(!empty(left)&&empty(right)){merged[field]=left;continue;}
+  return null;
+ }
+ return merged;
+}
+function rebaseFieldChanges(base,local,remote){
+ const merged={...remote},conflicts=[];
+ const collectionKeys=['projects','visits','dimensions','schedules','pdfs'];
+ for(const keyName of collectionKeys){
+  const before=Array.isArray(base?.[keyName])?base[keyName]:[];
+  const wanted=Array.isArray(local?.[keyName])?local[keyName]:[];
+  const latest=Array.isArray(remote?.[keyName])?remote[keyName]:[];
+  const mapOf=rows=>new Map(rows.filter(x=>x&&x.id!=null).map(x=>[String(x.id),x]));
+  const bm=mapOf(before),lm=mapOf(wanted),rm=mapOf(latest),result=new Map(rm);
+  const order=[...rm.keys()];
+  const ids=new Set([...bm.keys(),...lm.keys(),...rm.keys()]);
+  for(const id of ids){
+   const b=bm.get(id),l=lm.get(id),r=rm.get(id);
+   if(!b){
+    if(l&&r){
+     if(sameFieldValue(l,r))result.set(id,r);
+     else{
+      const safe=keyName==='projects'?mergeSafeProjectCompletion(l,r):null;
+      if(safe)result.set(id,safe);else conflicts.push(keyName+'/'+id+'（新規ID重複）');
+     }
+    }else if(l){result.set(id,l);if(!order.includes(id))order.push(id);}
+    continue;
+   }
+   if(!l){
+    if(!r)result.delete(id);
+    else if(sameFieldValue(r,b))result.delete(id);
+    else conflicts.push(keyName+'/'+id+'（端末削除とクラウド更新が競合）');
+    continue;
+   }
+   if(!r){
+    if(sameFieldValue(l,b))result.delete(id);
+    else conflicts.push(keyName+'/'+id+'（クラウド削除と端末更新が競合）');
+    continue;
+   }
+   const next={...r},fields=new Set([...Object.keys(b),...Object.keys(l),...Object.keys(r)]);
+   for(const field of fields){
+    const localChanged=!sameFieldValue(l[field],b[field]);
+    const remoteChanged=!sameFieldValue(r[field],b[field]);
+    if(localChanged&&remoteChanged&&!sameFieldValue(l[field],r[field])){
+     const empty=v=>v===undefined||v===null||v==='';
+     if(empty(l[field])&&!empty(r[field])){continue;}
+     else if(!empty(l[field])&&empty(r[field])){next[field]=l[field];}
+     else conflicts.push(keyName+'/'+id+'/'+field);
+    }else if(localChanged){
+     if(l[field]===undefined)delete next[field];else next[field]=l[field];
+    }
+   }
+   result.set(id,next);
+  }
+  if(conflicts.length)throw new Error('同時更新の競合を検出しました。端末・クラウドのデータは上書きせず保持しています：'+conflicts.slice(0,8).join('、'));
+  merged[keyName]=order.filter(id=>result.has(id)).map(id=>result.get(id));
+ }
+ return merged;
+}
+const FIELD_PENDING_KEY='koujiFieldPendingSync_v1';
+const FIELD_BASE_KEY='koujiFieldSyncBase_v1';
+const FIELD_FIRST_SYNC_OK_KEY='koujiFieldFirstSyncOk_v1';
+let fieldSyncTimers=[],fieldSyncWindowStarted=false,fieldSyncInProgress=false;let fieldSyncRetryTimer=null,fieldSyncRetryAttempt=0;
+function updateFieldSyncState(status){fieldSyncDiagnostics.status=status;fieldSyncDiagnostics.localCounts=fieldDataCounts(db);fieldSyncDiagnostics.localRevision=Number(localStorage.getItem('koujiFieldCloudRevision_v1')||0);renderFieldSyncDiagnostics();}
+document.getElementById('manualFieldSyncButton')?.addEventListener('click',async()=>{
+ const button=document.getElementById('manualFieldSyncButton');
+ if(button.disabled||!fieldCloudReady){alert('端末とクラウドのデータ差を確認中のため、同期を停止しています。端末データは保持されています。');return;}
+ if(localStorage.getItem(FIELD_PENDING_KEY)!=='1'){updateFieldSyncState('未同期データはありません');return;}
+ button.disabled=true;button.textContent='同期中…';
+ try{await syncFieldCloud('手動同期');}
+ finally{button.disabled=false;button.textContent='今すぐクラウド同期';}
+});
+document.getElementById('adoptCloudDatesButton')?.addEventListener('click',async()=>{
+ const b=document.getElementById('adoptCloudDatesButton');if(b.disabled)return;
+ if(!confirm('クラウド側の2027年1月14日～22日を対象の現場情報・工事予定に採用します。ほかの現場・訪問・寸法・予定・PDFは削除せず統合します。実行しますか？'))return;
+ b.disabled=true;try{const x=await adoptCloudDatesAndResolveConflicts();if(x.cancelled){alert('キャンセルしました。');return;}alert('競合解消・同期完了。現場終了日 '+x.projectEnd+'／工事予定 '+x.start+'～'+x.end+'／revision '+x.revision+'／PDF '+x.counts.pdfs+'件');renderFieldSyncDiagnostics();}
+ catch(e){alert('競合解消を中止しました。データは保持しています。\n'+(e.message||e));}
+ finally{b.disabled=false;}
+});
+document.getElementById('compareFieldDataButton')?.addEventListener('click',async()=>{
+ const button=document.getElementById('compareFieldDataButton'),out=document.getElementById('fieldCompareResult');
+ if(button.disabled)return;
+ button.disabled=true;button.textContent='比較中…';out.textContent='端末とクラウドのデータを読み取っています（書き込みは行いません）';
+ try{
+  const cloud=await window.KoujiCloudReady;
+  if(!cloud?.ready)throw Error('クラウド認証を確認できません');
+  const {data,error}=await cloud.client.from('shared_documents').select('revision,payload').eq('document_key','field_data').maybeSingle();
+  if(error)throw error;if(!data?.payload)throw Error('クラウドデータを取得できません');
+  const remote=data.payload,local=cloneFieldData(db),lines=['【読み取り専用の差分確認】','端末 revision：'+(localStorage.getItem('koujiFieldCloudRevision_v1')||'不明'),'クラウド revision：'+data.revision,''];
+  let allSame=true;
+  for(const keyName of ['projects','visits','dimensions','schedules','pdfs']){
+   const l=Array.isArray(local[keyName])?local[keyName]:[],r=Array.isArray(remote[keyName])?remote[keyName]:[];
+   const lm=new Map(l.filter(x=>x?.id!=null).map(x=>[String(x.id),x])),rm=new Map(r.filter(x=>x?.id!=null).map(x=>[String(x.id),x]));
+   let onlyLocal=0,onlyCloud=0,different=0;
+   for(const [id,item] of lm){
+    if(!rm.has(id))onlyLocal++;
+    else if(!sameFieldValue(item,rm.get(id))){
+     different++;
+     {
+      const other=rm.get(id),label=item.name||item.projectName||item.customerName||item.clientName||item.title||item.content||item.label||'名称未設定';
+      const fields=[...new Set([...Object.keys(item),...Object.keys(other)])].filter(k=>!sameFieldValue(item[k],other[k]));
+      const safe=v=>{if(v===undefined)return '（未設定）';if(v===null)return 'null';const t=typeof v==='object'?JSON.stringify(v):String(v);return t.length>160?t.slice(0,160)+'…':t;};
+      const heading=keyName==='projects'?'内容が異なる現場':keyName==='schedules'?'内容が異なる工事予定':keyName==='pdfs'?'内容が異なる写真PDF':keyName+'の内容差';
+      lines.push('【'+heading+'】'+label+'（ID '+id+'）');
+      for(const k of fields.slice(0,30))lines.push('  '+k+'：端末「'+safe(item[k])+'」／クラウド「'+safe(other[k])+'」');
+      if(fields.length>30)lines.push('  …ほか '+(fields.length-30)+'項目');
+     }
+    }
+   }
+   for(const id of rm.keys())if(!lm.has(id))onlyCloud++;
+   if(onlyLocal||onlyCloud||different||l.length!==r.length||lm.size!==l.length||rm.size!==r.length)allSame=false;
+   lines.push(keyName+'：端末 '+l.length+'件／クラウド '+r.length+'件','  端末のみ '+onlyLocal+'件、クラウドのみ '+onlyCloud+'件、同じIDで内容差 '+different+'件');
+  }
+  const localRevision=Number(localStorage.getItem('koujiFieldCloudRevision_v1')||0);
+  const normalizePayload=value=>{const out={};Object.keys(value||{}).sort().forEach(k=>{const v=value[k];if(v&&typeof v==='object'&&!Array.isArray(v))out[k]=normalizePayload(v);else out[k]=v;});return out;};
+  const completePayloadSame=allSame&&sameFieldValue(normalizePayload(local),normalizePayload(remote));
+  if(completePayloadSame&&localRevision<=Number(data.revision)){
+   fieldCloudRevision=Number(data.revision);fieldCloudBaseData=cloneFieldData(remote);fieldCloudReady=true;
+   localStorage.setItem('koujiFieldCloudRevision_v1',String(data.revision));
+   localStorage.setItem(key,JSON.stringify(remote));
+   localStorage.removeItem(FIELD_PENDING_KEY);localStorage.removeItem(FIELD_BASE_KEY);localStorage.removeItem(FIELD_FIRST_SYNC_OK_KEY);
+   fieldSyncTimers.forEach(clearTimeout);fieldSyncTimers=[];fieldSyncWindowStarted=false;
+   db=cloneFieldData(remote);
+   fieldSyncDiagnostics.status='端末・クラウドの全データ一致を確認。更新番号を同期し、保留を解除';
+   fieldSyncDiagnostics.localRevision=Number(data.revision);fieldSyncDiagnostics.cloudRevision=Number(data.revision);
+   fieldSyncDiagnostics.localCounts=fieldDataCounts(remote);fieldSyncDiagnostics.cloudCounts=fieldDataCounts(remote);
+   renderFieldSyncDiagnostics();render();
+   lines.push('','端末とクラウドの全データ内容が完全一致したため、クラウドrevisionに端末側を合わせ、古い未同期フラグを解除しました。データ本体の上書き・削除はしていません。');
+  }else if(allSame){
+   lines.push('','主要データ件数・内容は一致していますが、完全なデータ構造に差があるため同期保留を継続しています。');
+  }else{
+   lines.push('','差分が残っているため、同期保留を継続しています。データは変更していません。');
+  }
+  out.textContent=lines.join('\n');
+  const oldMerge=document.getElementById('mergeFieldDataButton');if(oldMerge)oldMerge.remove();
+  if(!allSame&&lines.every(line=>!line.startsWith('【内容が異なる現場】')&&!line.startsWith('【内容が異なる工事予定】')&&!line.startsWith('【内容が異なる写真PDF】'))){const mergeButton=document.createElement('button');mergeButton.id='mergeFieldDataButton';mergeButton.type='button';mergeButton.className='primary';mergeButton.textContent='不足データを安全に統合';mergeButton.addEventListener('click',async()=>{mergeButton.disabled=true;mergeButton.textContent='統合中…';try{const ok=await mergeFieldDataSafely();if(ok){out.textContent+='\\n統合保存が完了しました。別端末で再読み込みしてください。';mergeButton.remove();}}catch(e){alert('統合を停止しました。データは変更していません。\\n'+(e.message||e));mergeButton.disabled=false;mergeButton.textContent='不足データを安全に統合';}});out.insertAdjacentElement('afterend',mergeButton);}
+ }catch(err){out.textContent='比較できませんでした：'+(err.message||err);}
+ finally{button.disabled=false;button.textContent='端末・クラウドの差分を確認';}
+});
+async function runBrowserCompatibilityCheck(){
+ const button=document.getElementById('browserCompatibilityButton'),out=document.getElementById('browserCompatibilityResult');
+ if(button.disabled)return;
+ button.disabled=true;button.textContent='検査中…';
+ const lines=['【端末・ブラウザ互換性検査】','検査日時：'+new Date().toLocaleString('ja-JP'),'アプリ版：'+(document.querySelector('.build-version')?.textContent||'表示なし'),'User-Agent：'+navigator.userAgent,'オンライン状態：'+(navigator.onLine?'オンライン':'オフライン'),''];
+ const result=(name,ok,detail='')=>lines.push((ok?'[OK] ':'[要確認] ')+name+(detail?'：'+detail:''));
+ try{
+  try{const k='koujiCompatTest_'+Date.now();localStorage.setItem(k,'ok');const ok=localStorage.getItem(k)==='ok';localStorage.removeItem(k);result('localStorage読み書き',ok,ok?'保存・読み戻し・削除成功':'読み戻し不一致');}catch(e){result('localStorage読み書き',false,e.name+' '+e.message);}
+  try{
+   if(!window.indexedDB)throw Error('IndexedDB APIなし');
+   const dbName='koujiCompatCheck_'+Date.now();
+   const db=await new Promise((resolve,reject)=>{const req=indexedDB.open(dbName,1);req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('test'))req.result.createObjectStore('test');};req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error||Error('open failed'));req.onblocked=()=>reject(Error('データベースがブロックされました'));});
+   await new Promise((resolve,reject)=>{const tx=db.transaction('test','readwrite');tx.objectStore('test').put(new Blob(['PDF-BLOB-CHECK'],{type:'application/pdf'}),'check');tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error||Error('write failed'));tx.onabort=()=>reject(tx.error||Error('write aborted'));});
+   const value=await new Promise((resolve,reject)=>{const req=db.transaction('test','readonly').objectStore('test').get('check');req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error||Error('read failed'));});
+   const blobText=value instanceof Blob?await value.text():'';db.close();await new Promise(resolve=>{const req=indexedDB.deleteDatabase(dbName);req.onsuccess=req.onerror=req.onblocked=()=>resolve();});
+   result('IndexedDBへのPDF保存・再読込',blobText==='PDF-BLOB-CHECK',blobText==='PDF-BLOB-CHECK'?'PDF Blobの保存・再読込成功':'Blobの読み戻し不一致');
+  }catch(e){result('IndexedDB読み書き',false,e.name+' '+e.message);}
+  try{if(typeof FileReader!=='function')throw Error('FileReader非対応');const t=await new Promise((resolve,reject)=>{const reader=new FileReader();reader.onload=()=>resolve(String(reader.result||''));reader.onerror=()=>reject(reader.error||Error('read failed'));reader.readAsText(new Blob(['FILE-READER-CHECK']));});result('PDF処理用FileReader',t==='FILE-READER-CHECK',t==='FILE-READER-CHECK'?'FileReader読み取り成功':'内容不一致');}catch(e){result('PDF処理用FileReader',false,e.name+' '+e.message);}
+  try{const url=URL.createObjectURL(new Blob(['URL-CHECK']));const ok=url.startsWith('blob:');URL.revokeObjectURL(url);result('PDF表示用Blob URL',ok,ok?'生成・解放成功':'生成失敗');}catch(e){result('PDF表示用Blob URL',false,e.name+' '+e.message);}
+  try{if(typeof DataTransfer!=='function')throw Error('DataTransfer非対応');const dt=new DataTransfer();if(!dt.items||typeof dt.items.add!=='function')throw Error('DataTransferItemList.add非対応');dt.items.add(new File(['x'],'check.txt',{type:'text/plain'}));const input=document.getElementById('fieldRestoreFile');if(!input)throw Error('復元ファイル入力欄がありません');input.files=dt.files;const ok=dt.files.length===1&&input.files.length===1;input.value='';result('バックアップ復元用File受け渡し',ok,ok?'File追加・input.filesへの設定成功':'File追加または設定に失敗');}catch(e){result('バックアップ復元用File受け渡し',false,e.name+' '+e.message);}
+  try{if(!('serviceWorker' in navigator))throw Error('Service Worker API非対応');const reg=await navigator.serviceWorker.getRegistration('./');result('Service Worker',!!reg,reg?'登録あり／状態 '+(reg.active?.state||reg.installing?.state||reg.waiting?.state||'不明')+'／ページ制御 '+(navigator.serviceWorker.controller?'あり':'まだなし'):'登録が見つかりません');}catch(e){result('Service Worker',false,e.name+' '+e.message);}
+  try{if(!navigator.storage?.estimate)throw Error('Storage estimate非対応');const q=await navigator.storage.estimate();result('端末ストレージ容量',true,'使用 '+(q.usage==null?'不明':Math.round(q.usage/1048576)+' MB')+'／上限 '+(q.quota==null?'不明':Math.round(q.quota/1048576)+' MB'));}catch(e){result('端末ストレージ容量',false,e.message||String(e));}
+  try{const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('共有アカウント未認証');const {data,error}=await cloud.client.from('shared_documents').select('document_key,revision,updated_at').in('document_key',['field_data','invoice_data']);if(error)throw error;const rows=Array.isArray(data)?data:[],field=rows.find(x=>x.document_key==='field_data'),invoice=rows.find(x=>x.document_key==='invoice_data');result('Supabase接続・認証',!!field&&!!invoice,'現場 revision '+(field?.revision??'未作成')+'／見積請求 revision '+(invoice?.revision??'未作成')+'／共有メンバー '+(cloud.member?.role||'確認済み'));}catch(e){result('Supabase接続・認証',false,e.message||String(e));}
+  lines.push('','注意：iPhone上のChrome・Firefoxは、ブラウザ名だけでは実際の描画エンジンを判定できません。User-Agentは判定材料であり、エンジンの証明ではありません。','この検査は読み取り確認と一時的な端末内テストのみです。クラウドデータの書き換え・削除は行いません。');
+  out.textContent=lines.join('\n');
+ }catch(e){out.textContent='検査を完了できませんでした：'+(e.message||e);}
+ finally{button.disabled=false;button.textContent='この端末・ブラウザを検査';}
+}
+document.getElementById('browserCompatibilityButton')?.addEventListener('click',runBrowserCompatibilityCheck);
+async function adoptCloudDatesAndResolveConflicts(){
+ const cloud=await window.KoujiCloudReady;if(!cloud?.ready)throw Error('クラウド認証を確認できません');
+ const result=await cloud.client.from('shared_documents').select('revision,payload').eq('document_key','field_data').maybeSingle();
+ if(result.error)throw result.error;if(!result.data?.payload)throw Error('最新クラウドデータを取得できません');
+ const remote=result.data.payload;
+ const choices=[{key:'projects',id:'mx2m4x30hqc83',label:'現場情報'},{key:'schedules',id:'mx2m4x31x5czu',label:'工事予定'}],replacements=[];
+ for(const c of choices){const rr=(remote[c.key]||[]).find(x=>String(x.id)===c.id),lr=(db[c.key]||[]).find(x=>String(x.id)===c.id);if(!rr||!lr)throw Error(c.label+'の対象データが見つかりません');replacements.push({key:c.key,id:c.id,remote:rr});}
+ const p=replacements.find(x=>x.key==='projects').remote,q=replacements.find(x=>x.key==='schedules').remote;
+ const start=String(q.startDate||q.start_date||q.workDate||''),end=String(q.endDate||q.end_date||q.workDateEnd||''),projectEnd=String(p.workDateEnd||p.endDate||p.end_date||'');
+ if(!start.startsWith('2027-01-14')||!end.startsWith('2027-01-22')||!projectEnd.startsWith('2027-01-22'))throw Error('クラウドの日付が確認済みの2027-01-14～2027-01-22と一致しません。変更を中止しました');
+ const backup=cloneFieldData(db);
+ for(const x of replacements){const list=db[x.key],i=list.findIndex(y=>String(y.id)===x.id);list[i]=cloneFieldData(x.remote);}
+ try{const ok=await mergeFieldDataSafely();if(!ok){db=backup;return{cancelled:true};}return{cancelled:false,projectEnd,start,end,revision:fieldCloudRevision,counts:fieldDataCounts(db)};}
+ catch(e){db=backup;localStorage.setItem(key,JSON.stringify(db));throw e;}
+}
+async function mergeFieldDataSafely(){
+ const cloud=await window.KoujiCloudReady;if(!cloud?.ready)throw Error('クラウド認証を確認できません');
+ const keys=['projects','visits','dimensions','schedules','pdfs'];
+ const deletedPdfIds=new Set((()=>{try{return JSON.parse(localStorage.getItem('koujiFieldDeletedPdfIds_v1')||'[]').map(String)}catch(e){return[]}})());
+ const buildMerge=(local,remote)=>{
+  const merged={...remote},conflicts=[];
+  for(const k of keys){
+   const a=(Array.isArray(local[k])?local[k]:[]).filter(x=>k!=='pdfs'||!deletedPdfIds.has(String(x?.id)));
+   const b=(Array.isArray(remote[k])?remote[k]:[]).filter(x=>k!=='pdfs'||!deletedPdfIds.has(String(x?.id)));
+   const map=new Map(b.filter(x=>x&&x.id!=null).map(x=>[String(x.id),x]));
+   for(const item of a){
+    if(!item||item.id==null)throw Error(k+'にIDのないデータがあるため停止しました');
+    const id=String(item.id),old=map.get(id);
+    if(old&&!sameFieldValue(old,item)){const safe=mergeSafeRecordFields(item,old);if(safe)map.set(id,safe);else conflicts.push(k+'/'+id);}
+    else if(!old)map.set(id,item);
+   }
+   merged[k]=Array.from(map.values());
+  }
+  return {merged,conflicts};
+ };
+ let latest=await cloud.client.from('shared_documents').select('revision,payload').eq('document_key','field_data').maybeSingle();
+ if(latest.error)throw latest.error;if(!latest.data?.payload)throw Error('最新クラウドデータを取得できません');
+ const local=cloneFieldData(db);
+ let built=buildMerge(local,latest.data.payload);
+ if(built.conflicts.length)throw Error('同じIDで内容が異なるデータがあります。自動統合を停止しました：'+built.conflicts.slice(0,5).join('、'));
+ const summary=()=>keys.map(k=>k+'：端末 '+(local[k]||[]).length+'件／クラウド '+(latest.data.payload[k]||[]).length+'件 → 統合 '+built.merged[k].length+'件').join('\n');
+ if(!confirm('端末とクラウドの不足データを統合します。\n'+summary()+'\n既存データは削除しません。続けますか？'))return false;
+ let saved=null;
+ for(let attempt=0;attempt<3;attempt++){
+  saved=await cloud.client.rpc('save_shared_document',{p_document_key:'field_data',p_payload:built.merged,p_expected_revision:Number(latest.data.revision)});
+  if(!saved.error)break;
+  const errText=String(saved.error.code||'')+' '+String(saved.error.message||saved.error.details||'');
+  if(!/revision_conflict/i.test(errText)||attempt===2)throw saved.error;
+  latest=await cloud.client.from('shared_documents').select('revision,payload').eq('document_key','field_data').maybeSingle();
+  if(latest.error)throw latest.error;if(!latest.data?.payload)throw Error('競合後の最新クラウドデータを取得できません');
+  built=buildMerge(local,latest.data.payload);
+  if(built.conflicts.length)throw Error('クラウド更新後に同じIDで内容差が見つかったため停止しました：'+built.conflicts.slice(0,5).join('、'));
+  if(!confirm('統合中にクラウドが更新されました。最新データを再取得しました。\n'+summary()+'\n既存データを削除せず、もう一度統合を試しますか？'))return false;
+ }
+ if(saved?.error)throw saved.error;
+ const row=Array.isArray(saved.data)?saved.data[0]:saved.data;if(!row?.revision)throw Error('保存結果を確認できません');
+ db=built.merged;fieldCloudRevision=Number(row.revision);fieldCloudBaseData=cloneFieldData(db);fieldCloudReady=true;
+ localStorage.setItem(key,JSON.stringify(db));localStorage.setItem('koujiFieldCloudRevision_v1',String(fieldCloudRevision));
+ localStorage.removeItem(FIELD_PENDING_KEY);localStorage.removeItem(FIELD_BASE_KEY);localStorage.removeItem(FIELD_FIRST_SYNC_OK_KEY);
+ fieldSyncDiagnostics.status='端末・クラウドの不足データを統合済み';fieldSyncDiagnostics.localRevision=fieldCloudRevision;fieldSyncDiagnostics.cloudRevision=fieldCloudRevision;fieldSyncDiagnostics.localCounts=fieldDataCounts(db);fieldSyncDiagnostics.cloudCounts=fieldDataCounts(db);renderFieldSyncDiagnostics();render();return true;
+}
+function scheduleFieldCloudSync(){
+ if(!fieldCloudReady||fieldSyncWindowStarted)return;
+ fieldSyncWindowStarted=true;
+ // 保存直後にクラウドへ送信し、失敗時だけ短い間隔で再試行する。
+ fieldSyncTimers=[
+  setTimeout(()=>syncFieldCloud('保存直後の即時同期'),500),
+  setTimeout(()=>syncFieldCloud('即時同期の再試行'),5000),
+  setTimeout(()=>syncFieldCloud('即時同期の最終再試行'),15000)
+ ];
+ updateFieldSyncState('端末保存済み・クラウドへ即時同期中');
+}
+function scheduleFieldCloudRetry(){
+ if(fieldSyncRetryTimer||!fieldCloudReady||localStorage.getItem(FIELD_PENDING_KEY)!=='1')return;
+ const delays=[5000,15000,30000,60000],delay=delays[Math.min(fieldSyncRetryAttempt,delays.length-1)];
+ fieldSyncRetryAttempt++;
+ fieldSyncRetryTimer=setTimeout(()=>{fieldSyncRetryTimer=null;syncFieldCloud('通信復帰後の自動再試行')},delay);
+}
+function clearFieldCloudRetry(){
+ if(fieldSyncRetryTimer){clearTimeout(fieldSyncRetryTimer);fieldSyncRetryTimer=null;}
+ fieldSyncRetryAttempt=0;
+}
+async function syncFieldCloud(reason='同期'){
+ if(!fieldCloudReady||fieldSyncInProgress||localStorage.getItem(FIELD_PENDING_KEY)!=='1')return;
+ fieldSyncInProgress=true;
+ try{
+  await fieldCloudQueue.catch(()=>{});
+  const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('クラウド認証が切れています');
+  const localSnapshot=cloneFieldData(db),snapshotText=stableFieldJson(localSnapshot);
+  const baseText=localStorage.getItem(FIELD_BASE_KEY),baseAtStart=baseText?JSON.parse(baseText):cloneFieldData(fieldCloudBaseData||localSnapshot);
+  if(reason==='30分後の定期同期'&&localStorage.getItem(FIELD_FIRST_SYNC_OK_KEY)==='1'&&sameFieldValue(localSnapshot,baseAtStart)){
+   localStorage.removeItem(FIELD_PENDING_KEY);localStorage.removeItem(FIELD_BASE_KEY);localStorage.removeItem(FIELD_FIRST_SYNC_OK_KEY);
+   fieldSyncTimers.forEach(clearTimeout);fieldSyncTimers=[];fieldSyncWindowStarted=false;
+   updateFieldSyncState('クラウド同期済み（8分後・30分後の確認完了）');
+   return;
+  }
+  let payload=localSnapshot,lastError=null;
+  for(let attempt=0;attempt<12;attempt++){
+   const {data:result,error}=await cloud.client.rpc('save_shared_document',{p_document_key:'field_data',p_payload:payload,p_expected_revision:fieldCloudRevision});
+   if(!error){
+    const row=Array.isArray(result)?result[0]:result;if(!row?.revision)throw Error('クラウド保存結果を確認できません');
+    fieldCloudRevision=Number(row.revision);fieldCloudBaseData=cloneFieldData(payload);localStorage.setItem('koujiFieldCloudRevision_v1',String(fieldCloudRevision));localStorage.setItem('koujiFieldLastSyncAt_v1',String(Date.now()));fieldSyncDiagnostics.cloudRevision=fieldCloudRevision;fieldSyncDiagnostics.cloudCounts=fieldDataCounts(payload);
+    if(stableFieldJson(db)===snapshotText){
+     localStorage.setItem(key,JSON.stringify(payload));
+     if(reason==='8分後の定期同期'){
+      localStorage.setItem(FIELD_PENDING_KEY,'1');localStorage.setItem(FIELD_BASE_KEY,JSON.stringify(payload));localStorage.setItem(FIELD_FIRST_SYNC_OK_KEY,'1');
+      updateFieldSyncState('1回目同期済み・30分後に最終確認');
+     }else{
+      localStorage.removeItem(FIELD_PENDING_KEY);localStorage.removeItem(FIELD_BASE_KEY);localStorage.removeItem(FIELD_FIRST_SYNC_OK_KEY);
+      fieldSyncTimers.forEach(clearTimeout);fieldSyncTimers=[];fieldSyncWindowStarted=false;clearFieldCloudRetry();
+      updateFieldSyncState('クラウド同期済み（'+reason+'）');
+     }
+    }
+    else{localStorage.setItem(FIELD_BASE_KEY,JSON.stringify(payload));updateFieldSyncState('同期中に変更あり・次回同期待ち');}
+    return;
+   }
+   lastError=error;if(!String(error.message||error).includes('revision_conflict'))throw error;
+   await new Promise(resolve=>setTimeout(resolve,Math.min(200*Math.pow(2,Math.min(attempt,4)),3000)));
+   const latest=await cloud.client.from('shared_documents').select('document_key,revision,payload').eq('document_key','field_data').maybeSingle();
+   if(latest.error)throw latest.error;if(!latest.data)throw Error('クラウドの現場データが見つかりません');
+   const remote=latest.data.payload;if(!remote||!Array.isArray(remote.projects))throw Error('最新のクラウドデータ形式が不正です');
+   fieldCloudRevision=Number(latest.data.revision);payload=rebaseFieldChanges(baseAtStart,localSnapshot,remote);fieldCloudBaseData=cloneFieldData(remote);
+  }
+  throw lastError||Error('他端末の更新が続いています');
+ }catch(err){console.error('Field cloud sync failed',err);updateFieldSyncState('同期失敗・端末データ保持中：'+(err.message||err));scheduleFieldCloudRetry();}
+ finally{fieldSyncInProgress=false;}
+}
+const save=async()=>{
+ const snapshot=JSON.stringify(db);
+ localStorage.setItem(key,snapshot);
+ if(!fieldCloudReady)return;
+ if(localStorage.getItem(FIELD_PENDING_KEY)!=='1'){
+  localStorage.setItem(FIELD_BASE_KEY,JSON.stringify(fieldCloudBaseData||db));
+  localStorage.removeItem(FIELD_FIRST_SYNC_OK_KEY);
+ }
+ localStorage.setItem(FIELD_PENDING_KEY,'1');
+ // 保存処理から画面遷移する前に、クラウド書き込みの完了を待つ。
+ // 先に予約されたタイマーと競合しないよう、実行中の同期が終わってから直接送信する。
+ fieldSyncTimers.forEach(clearTimeout);fieldSyncTimers=[];fieldSyncWindowStarted=false;
+ let wait=0;
+ while(fieldSyncInProgress&&wait<300){await new Promise(resolve=>setTimeout(resolve,100));wait++;}
+ if(!fieldSyncInProgress)await syncFieldCloud('保存操作からの即時同期');
+ if(localStorage.getItem(FIELD_PENDING_KEY)==='1')scheduleFieldCloudRetry();
+};
+async function initializeFieldCloud(){
+ if(!window.KoujiCloudReady)throw Error('共有ログイン機能を読み込めません。再読み込みしてください');
+ const cloud=await window.KoujiCloudReady;
+ if(!cloud?.ready)throw Error('クラウド認証を確認できません');
+ const raw=localStorage.getItem(key);
+ if(raw&&!localStorage.getItem('koujiFieldData_preCloud_v1')){
+  localStorage.setItem('koujiFieldData_preCloud_v1',raw);
+  if(localStorage.getItem('koujiFieldData_preCloud_v1')!==raw)throw Error('同期前バックアップを保存できません。端末データを変更せず停止します');
+ }
+ const localData=JSON.parse(raw||'{"projects":[],"visits":[],"dimensions":[],"schedules":[],"pdfs":[]}');
+ const hasPendingLocal=localStorage.getItem(FIELD_PENDING_KEY)==='1';const savedSyncBase=localStorage.getItem(FIELD_BASE_KEY);
+ fieldSyncDiagnostics.localRevision=Number(localStorage.getItem('koujiFieldCloudRevision_v1')||0);fieldSyncDiagnostics.localCounts=fieldDataCounts(localData);
+ if(!localData||typeof localData!=='object'||!Array.isArray(localData.projects)||!Array.isArray(localData.visits)||!Array.isArray(localData.dimensions)||!Array.isArray(localData.schedules))throw Error('端末側データの形式が不正です。データは変更せず停止しました');
+ if(!Array.isArray(localData.pdfs))localData.pdfs=[];
+ let docResult=await cloud.client.from('shared_documents').select('document_key,revision,payload').eq('document_key','field_data').maybeSingle();
+ if(docResult.error)throw docResult.error;
+ if(!docResult.data){
+  const {data:created,error}=await cloud.client.rpc('save_shared_document',{p_document_key:'field_data',p_payload:localData,p_expected_revision:0});
+  if(error)throw error;
+  const row=Array.isArray(created)?created[0]:created;
+  if(!row?.revision)throw Error('現場データの初回登録結果を確認できません');
+  db=localData;fieldCloudRevision=Number(row.revision);fieldCloudBaseData=cloneFieldData(db);
+ }else{
+  let cloudData=docResult.data.payload;
+  if(!cloudData||typeof cloudData!=='object'||!Array.isArray(cloudData.projects)||!Array.isArray(cloudData.visits)||!Array.isArray(cloudData.dimensions)||!Array.isArray(cloudData.schedules))throw Error('クラウド現場データの形式が不正です。端末データは保持しています');
+  if(!Array.isArray(cloudData.pdfs))cloudData.pdfs=[];
+  const localRevision=Number(localStorage.getItem('koujiFieldCloudRevision_v1')||0);fieldSyncDiagnostics.cloudRevision=Number(docResult.data.revision);fieldSyncDiagnostics.cloudCounts=fieldDataCounts(cloudData);
+  const cloudRestoreEpoch=String(cloudData.__restoreEpoch||'');
+  const localRestoreEpoch=String(localStorage.getItem('koujiFieldRestoreEpoch_v1')||'');
+  const restoreEpochMismatch=Boolean(cloudRestoreEpoch&&cloudRestoreEpoch!==localRestoreEpoch);
+  if(restoreEpochMismatch){
+   db=cloneFieldData(cloudData);
+   localStorage.setItem('koujiFieldRestoreEpoch_v1',cloudRestoreEpoch);
+   localStorage.removeItem(FIELD_PENDING_KEY);localStorage.removeItem(FIELD_BASE_KEY);localStorage.removeItem(FIELD_FIRST_SYNC_OK_KEY);
+   fieldSyncTimers.forEach(clearTimeout);fieldSyncTimers=[];fieldSyncWindowStarted=false;
+   fieldSyncDiagnostics.status='別端末の古いデータを破棄し、完全復元後のクラウドデータを読み込み';
+   fieldCloudRevision=Number(docResult.data.revision);
+  }else if(localRevision>Number(docResult.data.revision)&&!hasPendingLocal){
+   const backupKey='koujiFieldData_revisionConflict_'+Date.now();
+   localStorage.setItem(backupKey,JSON.stringify(localData));
+   if(localStorage.getItem(backupKey)!==JSON.stringify(localData))throw Error('競合時の端末データ退避に失敗しました。上書きせず停止しました');
+   fieldSyncDiagnostics.status='端末データの更新番号がクラウドより新しいため同期を保留（端末データを表示・退避済み）';fieldSyncDiagnostics.backupKey=backupKey;db=localData;fieldCloudRevision=Number(docResult.data.revision);fieldCloudBaseData=cloneFieldData(cloudData);fieldCloudReady=false;renderFieldSyncDiagnostics();return fieldCloudRevision;
+  }else if(hasPendingLocal&&savedSyncBase){
+   db=rebaseFieldChanges(JSON.parse(savedSyncBase),localData,cloudData);
+   fieldSyncDiagnostics.status='前回の未同期データを保持・再同期待ち';
+   fieldCloudRevision=Number(docResult.data.revision);
+  }else{
+   // 更新番号だけを根拠に端末データを捨てない。両側をID単位で照合し、
+   // 片側だけにあるレコードは保持。同じIDで内容が違う場合は自動上書きせず停止。
+   const merged={...cloudData},conflicts=[],localOnly={};
+   for(const name of ['projects','visits','dimensions','schedules','pdfs']){
+    const remoteRows=Array.isArray(cloudData[name])?cloudData[name]:[];
+    const localRows=Array.isArray(localData[name])?localData[name]:[];
+    const byId=new Map(remoteRows.filter(x=>x&&x.id!=null).map(x=>[String(x.id),x]));
+    const rows=remoteRows.slice();
+    for(const item of localRows){
+     if(!item||item.id==null){conflicts.push(name+'（IDなし）');continue;}
+     const id=String(item.id),existing=byId.get(id);
+     if(!existing){byId.set(id,item);rows.push(item);localOnly[name]=(localOnly[name]||0)+1;}
+     else if(!sameFieldValue(item,existing)){const safe=mergeSafeRecordFields(item,existing);if(safe){byId.set(id,safe);const pos=rows.findIndex(x=>x&&String(x.id)===id);if(pos>=0)rows[pos]=safe;}else conflicts.push(name+'/'+id);}
+    }
+    merged[name]=rows;
+   }
+   if(conflicts.length){
+    const backupKey='koujiFieldData_revisionConflict_'+Date.now();
+    const backupText=JSON.stringify(localData);localStorage.setItem(backupKey,backupText);
+    if(localStorage.getItem(backupKey)!==backupText)throw Error('競合時の端末データ退避に失敗しました。上書きせず停止しました');
+    db=localData;fieldCloudRevision=Number(docResult.data.revision);fieldCloudBaseData=cloneFieldData(cloudData);fieldCloudReady=false;
+    fieldSyncDiagnostics.status='同じIDで内容が異なるデータを検出。端末データを退避し、自動上書きを停止';
+    fieldSyncDiagnostics.backupKey=backupKey;fieldSyncDiagnostics.conflicts=conflicts.slice(0,20);
+    renderFieldSyncDiagnostics();return fieldCloudRevision;
+   }
+   const added=Object.values(localOnly).reduce((a,b)=>a+b,0),mergedChanged=!sameFieldValue(merged,cloudData);
+   db=merged;fieldCloudRevision=Number(docResult.data.revision);fieldCloudBaseData=cloneFieldData(cloudData);
+   if(added>0||mergedChanged){
+    localStorage.setItem(FIELD_PENDING_KEY,'1');
+    localStorage.setItem(FIELD_BASE_KEY,JSON.stringify(cloudData));
+    localStorage.removeItem(FIELD_FIRST_SYNC_OK_KEY);
+    fieldSyncDiagnostics.status=added>0?'端末だけにあるデータ '+added+'件を保持。クラウドへ安全に追加同期待ち':'完了状態など安全に統合した差分をクラウドへ保存待ち';
+   }else{
+    fieldSyncDiagnostics.status=fieldSyncDiagnostics.localRevision===Number(docResult.data.revision)?'端末・クラウド一致':'クラウドの新しいデータを反映';
+   }
+  }
+ }
+ assignMissingProjectNumbers(db.projects);
+ localStorage.setItem(key,JSON.stringify(db));
+ fieldCloudBaseData=cloneFieldData(db);
+ localStorage.setItem('koujiFieldCloudRevision_v1',String(fieldCloudRevision));
+ fieldCloudReady=true;
+ if(localStorage.getItem(FIELD_PENDING_KEY)==='1'){localStorage.setItem(FIELD_PENDING_KEY,'1');scheduleFieldCloudSync();}
+ fieldSyncDiagnostics.localRevision=Number(localStorage.getItem('koujiFieldCloudRevision_v1')||fieldCloudRevision||0);fieldSyncDiagnostics.localCounts=fieldDataCounts(db);
+ fieldSyncDiagnostics.cloudRevision=fieldCloudRevision;fieldSyncDiagnostics.cloudCounts=fieldDataCounts(db);if(fieldSyncDiagnostics.status==='確認中')fieldSyncDiagnostics.status='クラウド同期済み';renderFieldSyncDiagnostics();
+ return fieldCloudRevision;
+}
+let fieldRemoteChannel=null,fieldRemotePoll=null,fieldRemoteCheckBusy=false;
+async function checkRemoteFieldUpdates(source='定期確認'){
+ if(fieldRemoteCheckBusy||!fieldCloudReady||document.visibilityState==='hidden')return;
+ fieldRemoteCheckBusy=true;
+ try{
+  const cloud=window.KoujiCloud;if(!cloud?.ready)return;
+  const {data,error}=await cloud.client.from('shared_documents').select('revision,payload').eq('document_key','field_data').maybeSingle();
+  if(error)throw error;if(!data?.payload)return;
+  const remoteRevision=Number(data.revision||0);
+  if(remoteRevision<=Number(fieldCloudRevision||0))return;
+  if(localStorage.getItem(FIELD_PENDING_KEY)==='1'){
+   fieldSyncDiagnostics.status='別端末の更新を検知しました。端末の未同期データを保持して確認待ち';
+   fieldSyncDiagnostics.cloudRevision=remoteRevision;fieldSyncDiagnostics.cloudCounts=fieldDataCounts(data.payload);renderFieldSyncDiagnostics();return;
+  }
+  const remote=data.payload;
+  if(!remote||!Array.isArray(remote.projects)||!Array.isArray(remote.visits)||!Array.isArray(remote.dimensions)||!Array.isArray(remote.schedules))throw Error('別端末のデータ形式が不正です');
+  if(!Array.isArray(remote.pdfs))remote.pdfs=[];
+  db=cloneFieldData(remote);fieldCloudRevision=remoteRevision;fieldCloudBaseData=cloneFieldData(remote);
+  localStorage.setItem(key,JSON.stringify(db));localStorage.setItem('koujiFieldCloudRevision_v1',String(remoteRevision));
+  fieldSyncDiagnostics.status='別端末の更新を自動反映しました（'+source+'）';
+  fieldSyncDiagnostics.localRevision=remoteRevision;fieldSyncDiagnostics.cloudRevision=remoteRevision;
+  fieldSyncDiagnostics.localCounts=fieldDataCounts(db);fieldSyncDiagnostics.cloudCounts=fieldDataCounts(remote);
+  renderFieldSyncDiagnostics();render();
+ }catch(err){console.warn('Remote field update check failed',err);}
+ finally{fieldRemoteCheckBusy=false;}
+}
+function startFieldRemoteUpdates(){
+ const cloud=window.KoujiCloud;if(!cloud?.ready||!fieldCloudReady)return;
+ if(!fieldRemotePoll)fieldRemotePoll=setInterval(()=>checkRemoteFieldUpdates('5秒ごとの確認'),5000);
+ if(!fieldRemoteChannel&&cloud.client?.channel){
+  fieldRemoteChannel=cloud.client.channel('field-data-live-'+Math.random().toString(36).slice(2));
+  fieldRemoteChannel.on('postgres_changes',{event:'*',schema:'public',table:'shared_documents',filter:'document_key=eq.field_data'},()=>checkRemoteFieldUpdates('リアルタイム通知')).subscribe(status=>{
+   if(status==='SUBSCRIBED')checkRemoteFieldUpdates('リアルタイム再接続');
+   if(status==='CHANNEL_ERROR'||status==='TIMED_OUT')fieldSyncDiagnostics.status='リアルタイム接続が不安定です。15秒ごとの確認で同期を継続します';
+   renderFieldSyncDiagnostics();
+  });
+ }
+ if(!window.fieldRemoteVisibilityBound){
+  window.fieldRemoteVisibilityBound=true;
+  document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible'){if(localStorage.getItem(FIELD_PENDING_KEY)==='1')syncFieldCloud('画面復帰後の自動再同期');else checkRemoteFieldUpdates('画面復帰時')}});
+ }
+}
+
+const FIELD_BACKUP_LAST_KEY='koujiFieldAutoBackupLastAt_v1';
+function blobToBase64(blob){
+ return new Promise((resolve,reject)=>{
+  const reader=new FileReader();
+  reader.onload=()=>{const result=String(reader.result||'');const comma=result.indexOf(',');if(comma<0){reject(Error('PDFを読み取れません'));return;}resolve(result.slice(comma+1));};
+  reader.onerror=()=>reject(reader.error||Error('PDFを読み取れません'));
+  reader.readAsDataURL(blob);
+ });
+}
+function base64ToPdfBlob(value){
+ const binary=atob(value),bytes=new Uint8Array(binary.length);
+ for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);
+ return new Blob([bytes],{type:'application/pdf'});
+}
+function pdfBlobIsUsable(blob){
+ if(!blob||typeof blob.size!=='number'||blob.size<8)return false;
+ return blob.slice(0,1024).text().then(text=>text.includes('%PDF-'));
+}
+async function findCloudPdfForCleanup(meta,cloud){
+ const id=String(meta.id||''),userId=cloud.user.id,projectId=String(meta.projectId||''),folder=userId+'/'+projectId;
+ let raw=String(meta.storagePath||'');while(raw.startsWith('/'))raw=raw.slice(1);while(raw.endsWith('/'))raw=raw.slice(0,-1);
+ let normalized=raw;while(normalized.startsWith('field-pdfs/'))normalized=normalized.slice('field-pdfs/'.length);
+ const candidates=[...new Set([normalized,folder+'/'+id+'.pdf',folder+'/'+id,folder+'/'+id+'.pdf#'+(meta.fileName||''),folder+'/'+id+'#'+(meta.fileName||'')].filter(Boolean))];
+ const tried=new Set(),badPaths=[];
+ const tryPath=async path=>{
+  if(!path||tried.has(path))return null;tried.add(path);
+  const result=await cloud.client.storage.from('field-pdfs').download(path);
+  if(!result.error&&result.data){
+   if(await pdfBlobIsUsable(result.data))return{blob:result.data,path};
+   badPaths.push(path);return null;
+  }
+  const message=String(result.error?.message||result.error||'');
+  if(/object not found|not found|404/i.test(message))return null;
+  throw Error('PDF保存先を検査できません：'+path+'／'+message);
+ };
+ for(const path of candidates){const found=await tryPath(path);if(found)return{...found,badPaths};}
+ const queue=[{path:'',depth:0}],visited=new Set();
+ while(queue.length){
+  const current=queue.shift();if(visited.has(current.path)||current.depth>12)continue;visited.add(current.path);
+  let offset=0;
+  while(true){
+   const page=await cloud.client.storage.from('field-pdfs').list(current.path,{limit:1000,offset});
+   if(page.error)throw Error('PDF保存フォルダを確認できません：'+page.error.message);
+   const entries=page.data||[];
+   for(const item of entries){
+    const path=current.path?current.path+'/'+item.name:item.name;
+    if(item.id===null){queue.push({path,depth:current.depth+1});continue;}
+    if(item.name===id+'.pdf'||item.name===id||item.name.startsWith(id+'.pdf#')||item.name.startsWith(id+'#')){
+     const found=await tryPath(path);if(found)return{...found,badPaths};
+    }
+   }
+   if(entries.length<1000)break;offset+=entries.length;
+  }
+ }
+ return{blob:null,path:null,badPaths:[...new Set(badPaths)]};
+}
+async function repairBackupPdfFromCloud(pdfId){
+ const meta=(db.pdfs||[]).find(x=>String(x.id)===String(pdfId));if(!meta)throw Error('対象PDFの管理情報が見つかりません');
+ const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('クラウドに接続できません。再取得は行っていません');
+ const found=await findCloudPdfForCleanup(meta,cloud);if(!found.blob)throw Error('クラウドに正常なPDF実ファイルが見つかりません。削除せず保留してください');
+ await savePdfBlob({id:meta.id,projectId:meta.projectId,fileName:meta.fileName||'現場写真.pdf',blob:found.blob,size:found.blob.size});
+ if(found.path)meta.storagePath=found.path;
+ await save();
+ return{fileName:meta.fileName||meta.id,size:found.blob.size,path:found.path};
+}
+async function scanCloudPdfInventory(cloud){
+ const bucket=cloud.client.storage.from('field-pdfs'),root=String(cloud.user.id||''),queue=[{path:root,depth:0}],visited=new Set(),objects=[],errors=[];
+ while(queue.length){
+  const current=queue.shift();if(visited.has(current.path)||current.depth>16)continue;visited.add(current.path);
+  let offset=0;
+  while(true){
+   const page=await bucket.list(current.path,{limit:1000,offset});
+   if(page.error){errors.push({path:current.path,message:page.error.message||String(page.error)});break;}
+   const entries=page.data||[];
+   for(const entry of entries){
+    const path=current.path+'/'+entry.name;
+    if(entry.id===null){queue.push({path,depth:current.depth+1});continue;}
+    objects.push({path,name:entry.name,folder:current.path,size:entry.metadata?.size??null,mimetype:entry.metadata?.mimetype??entry.metadata?.contentType??null,created_at:entry.created_at??null,updated_at:entry.updated_at??null,metadata:entry.metadata||{}});
+   }
+   if(entries.length<1000)break;offset+=entries.length;
+  }
+ }
+ return{objects,errors,foldersVisited:visited.size};
+}
+async function diagnoseBackupPdfFiles(){
+ const cloud=window.KoujiCloud,results=[];let inventory=null;if(cloud?.ready){inventory=await scanCloudPdfInventory(cloud);}
+ for(const meta of (db.pdfs||[])){
+  const item={id:String(meta?.id||''),fileName:meta?.fileName||meta?.id||'名称未設定',projectId:String(meta?.projectId||''),storagePath:String(meta?.storagePath||''),localStatus:'unknown',cloudStatus:'not_checked',status:'unknown',detail:''};
+  try{
+   const record=await getPdfRecord(meta.id);
+   item.localStatus=await pdfBlobIsUsable(record?.blob)?'正常':record?.blob?'破損':'未保存';
+  }catch(error){item.localStatus='検査エラー';item.localError=error?.message||String(error);}
+  if(item.localStatus==='正常'){item.status='正常';item.detail='端末内に正常なPDFがあります。';results.push(item);continue;}
+  if(!cloud?.ready){item.cloudStatus='未確認';item.status='クラウド未確認';item.detail='クラウドに接続できないため、削除対象にはできません。';results.push(item);continue;}
+  try{
+   const folder=cloud.user.id+'/'+String(meta.projectId||'');
+   item.cloudUserId=cloud.user.id;item.expectedFolder=folder;item.inventoryCount=inventory?.objects?.length??0;item.inventoryErrors=inventory?.errors||[];item.inventoryCandidates=(inventory?.objects||[]).filter(x=>x.folder===folder||x.name===String(meta.fileName||'')||String(x.metadata?.fileName||x.metadata?.originalName||'')===String(meta.fileName||'')).slice(0,50);item.inventoryObjects=(inventory?.objects||[]).slice(0,100);
+   const folderListing=await cloud.client.storage.from('field-pdfs').list(folder,{limit:1000});
+   if(folderListing.error){item.folderListError=folderListing.error.message;}
+   else{item.folderEntries=(folderListing.data||[]).map(x=>({name:x.name,id:x.id??null,metadata:x.metadata||null}));}
+   const found=await findCloudPdfForCleanup(meta,cloud);
+   if(found.blob){
+    item.cloudStatus='正常';item.foundPath=found.path;item.status='再取得可能';item.detail='クラウドに正常なPDFがあります。削除せず、端末へ再取得できます。';
+   }else if((found.badPaths||[]).length){
+    item.cloudStatus='破損';item.badPaths=found.badPaths;item.status='破損ファイルあり';item.detail='端末内PDFとクラウドPDFが正常ではありません。削除前にファイル名・保存先を確認してください。';
+   }else{
+    item.cloudStatus='見つからない';item.status='判定保留';item.detail='指定フォルダー内の実ファイル一覧と全体検索の結果を確認してください。実体がないと断定して削除することはできません。';
+   }
+  }catch(error){
+   item.cloudStatus='検査エラー';item.status='判定保留';item.detail=error?.message||String(error);
+  }
+  results.push(item);
+ }
+ return{total:results.length,results,checkedAt:new Date().toISOString()};
+}
+async function autoRepairMissingPdfsFromCloud(){
+ const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('クラウド認証を確認できません。自動復旧は行っていません。');
+ const inventory=await scanCloudPdfInventory(cloud);if(inventory.errors?.length)throw Error('クラウド内の全ファイル一覧を完全に取得できません。安全のため自動復旧を中止しました。');
+ const repaired=[],ambiguous=[],unmatched=[];
+ for(const meta of (db.pdfs||[])){
+  const local=await getPdfRecord(meta.id);if(await pdfBlobIsUsable(local?.blob))continue;
+  const expected=String(meta.fileName||local?.fileName||'').trim();
+  if(!expected){unmatched.push({id:meta.id,reason:'元のPDFファイル名がありません'});continue;}
+  const folder=String(cloud.user.id)+'/'+String(meta.projectId||'');
+  const exact=inventory.objects.filter(x=>{
+   const names=[x.name,x.metadata?.fileName,x.metadata?.originalName,x.metadata?.original_name].map(v=>String(v||'').trim());
+   return names.includes(expected);
+  });
+  const sameFolder=exact.filter(x=>x.folder===folder);
+  const matches=sameFolder.length?sameFolder:exact;
+  if(matches.length!==1){(matches.length?ambiguous:unmatched).push({id:meta.id,fileName:expected,candidates:matches.map(x=>x.path),reason:matches.length?'同じ名前の候補が複数あります':'ファイル名が完全一致する候補がありません'});continue;}
+  const candidate=matches[0];
+  const downloaded=await cloud.client.storage.from('field-pdfs').download(candidate.path);
+  if(downloaded.error||!downloaded.data)throw Error('候補PDFの取得に失敗しました：'+candidate.path+'／'+(downloaded.error?.message||'実体なし'));
+  if(!await pdfBlobIsUsable(downloaded.data)){unmatched.push({id:meta.id,fileName:expected,path:candidate.path,reason:'候補のPDFヘッダーが正常ではありません'});continue;}
+  await savePdfBlob({id:meta.id,projectId:meta.projectId,fileName:expected,blob:downloaded.data,size:downloaded.data.size});
+  const oldPath=meta.storagePath||'';meta.storagePath=candidate.path;
+  try{await save();}catch(error){meta.storagePath=oldPath;throw Error(expected+'の端末保存後、管理情報の同期に失敗しました：'+(error.message||error));}
+  repaired.push({id:meta.id,fileName:expected,path:candidate.path,size:downloaded.data.size});
+ }
+ return{total:(db.pdfs||[]).length,repaired,ambiguous,unmatched,checkedAt:new Date().toISOString()};
+}
+async function deleteUnresolvedPdfTestData(){
+ const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('クラウド認証を確認できません。削除は行っていません。');
+ const auto=await autoRepairMissingPdfsFromCloud();
+ const scan=await scanUnusablePdfMetadata(),targets=scan.unusable;
+ if(!targets.length)return{auto,recsRemoved:0,cloudFilesRemoved:0,files:[]};
+ const inventory=await scanCloudPdfInventory(cloud);if(inventory.errors?.length)throw Error('クラウド全体の一覧取得に失敗したため、ファイル削除は中止しました。');
+ const targetIds=new Set(targets.map(x=>String(x.id))),targetProjects=new Set(targets.map(x=>String(x.projectId||'')));
+ const allMeta=db.pdfs||[],referenced=new Set();
+ for(const meta of allMeta){
+  if(targetIds.has(String(meta.id)))continue;
+  const raw=String(meta.storagePath||'').replace(/^\/+|\/+$/g,'');
+  if(raw)referenced.add(raw.replace(/^field-pdfs\//,''));
+  const folder=String(cloud.user.id)+'/'+String(meta.projectId||'');
+  referenced.add(folder+'/'+String(meta.id)+'.pdf');
+  referenced.add(folder+'/'+String(meta.id));
+  for(const obj of inventory.objects){if(obj.folder===folder&&(obj.name===String(meta.id)+'.pdf'||obj.name===String(meta.id)||obj.name.startsWith(String(meta.id)+'.pdf#')||obj.name.startsWith(String(meta.id)+'#')))referenced.add(obj.path);}
+ }
+ const folders=new Set([...targetProjects].filter(p=>p&&p!=='undefined'&&p!=='null').map(p=>String(cloud.user.id)+'/'+p));
+ const orphanPaths=inventory.objects.filter(x=>folders.has(x.folder)&&!referenced.has(x.path)).map(x=>x.path);
+ const original=cloneFieldData(db),ids=new Set(targets.map(x=>String(x.id)));
+ let previousDeletedIds=[];try{previousDeletedIds=JSON.parse(localStorage.getItem('koujiFieldDeletedPdfIds_v1')||'[]').map(String)}catch(e){}
+ const deletedIds=new Set([...previousDeletedIds,...ids]);
+ db.pdfs=(db.pdfs||[]).filter(x=>!ids.has(String(x.id)));
+ localStorage.setItem('koujiFieldDeletedPdfIds_v1',JSON.stringify([...deletedIds]));
+ try{
+  await save();
+  for(let attempt=0;attempt<6&&localStorage.getItem(FIELD_PENDING_KEY)==='1';attempt++){await syncFieldCloud('テスト用PDFの未判定データ削除');if(localStorage.getItem(FIELD_PENDING_KEY)==='1')await new Promise(resolve=>setTimeout(resolve,700));}
+  if(localStorage.getItem(FIELD_PENDING_KEY)==='1'){db=original;localStorage.setItem('koujiFieldDeletedPdfIds_v1',JSON.stringify(previousDeletedIds));await save();throw Error('管理情報の削除同期を確認できません。クラウドPDF実体は削除していません。');}
+  for(const item of targets)await removePdfBlobRecord(item.id);
+  let removed=[];
+  for(let i=0;i<orphanPaths.length;i+=100){
+   const batch=orphanPaths.slice(i,i+100),result=await cloud.client.storage.from('field-pdfs').remove(batch);
+   if(result.error)throw Error('一部クラウドPDFの削除に失敗しました：'+result.error.message);
+   removed.push(...batch);
+  }
+  renderProjectPdfs();
+  return{auto,recsRemoved:targets.length,cloudFilesRemoved:removed.length,files:removed,records:targets.map(x=>({id:x.id,fileName:x.fileName,projectId:x.projectId})),checkedAt:new Date().toISOString()};
+ }catch(error){throw error;}
+}
+async function scanUnusablePdfMetadata(){
+ const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('クラウド認証を確認できません。削除対象の検査は行っていません。');
+ const unusable=[],repaired=[];
+ for(const meta of (db.pdfs||[])){
+  const record=await getPdfRecord(meta.id);
+  if(await pdfBlobIsUsable(record?.blob))continue;
+  const found=await findCloudPdfForCleanup(meta,cloud);
+  if(found.blob){
+   await savePdfBlob({id:meta.id,projectId:meta.projectId,fileName:meta.fileName||record?.fileName||'現場写真.pdf',blob:found.blob,size:found.blob.size});
+   if(found.path&&meta.storagePath!==found.path){meta.storagePath=found.path;repaired.push(meta.id);}
+   continue;
+  }
+  unusable.push({id:meta.id,fileName:meta.fileName||record?.fileName||meta.id,projectId:meta.projectId,reason:record?.blob?'端末内PDFが破損し、クラウドにも正常な実ファイルがありません':'端末・クラウドのどちらにも実ファイルがありません',badPaths:found.badPaths});
+ }
+ return{unusable,repaired,total:(db.pdfs||[]).length};
+}
+async function removePdfBlobRecord(id){
+ const d=await openPdfDb();
+ await new Promise((resolve,reject)=>{
+  const tx=d.transaction('pdfs','readwrite');tx.objectStore('pdfs').delete(id);
+  tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error||new Error('端末内PDF情報を削除できません'));tx.onabort=()=>reject(tx.error||new Error('端末内PDF情報の削除が中断されました'));
+ });
+}
+async function cleanupUnusablePdfMetadata(ids){
+ const scan=await scanUnusablePdfMetadata(),wanted=new Set(ids.map(String));
+ const targets=scan.unusable.filter(x=>wanted.has(String(x.id)));
+ if(targets.length!==wanted.size)throw Error('検査後にPDFの状態が変わりました。削除は中止しました。もう一度検査してください。');
+ if(!targets.length)return{removed:0,pending:false};
+ const original=cloneFieldData(db),targetIds=new Set(targets.map(x=>String(x.id)));
+ db.pdfs=(db.pdfs||[]).filter(x=>!targetIds.has(String(x.id)));
+ try{
+  await save();
+  for(let attempt=0;attempt<6&&localStorage.getItem(FIELD_PENDING_KEY)==='1';attempt++){await syncFieldCloud('開けない写真PDFの整理');if(localStorage.getItem(FIELD_PENDING_KEY)==='1')await new Promise(resolve=>setTimeout(resolve,700));}
+  if(localStorage.getItem(FIELD_PENDING_KEY)==='1'){
+   db=original;await save();
+   throw Error('クラウドへの削除記録の同期を確認できなかったため、PDF実ファイルは削除していません。時間をおいて再試行してください。');
+  }
+  for(const item of targets){
+   await removePdfBlobRecord(item.id);
+   const cloud=window.KoujiCloud;
+   for(const path of item.badPaths||[]){
+    const {error}=await cloud.client.storage.from('field-pdfs').remove([path]);
+    if(error)console.warn('破損PDFのクラウド実ファイルを削除できませんでした',path,error);
+   }
+  }
+  renderProjectPdfs();
+  return{removed:targets.length,pending:localStorage.getItem(FIELD_PENDING_KEY)==='1'};
+ }catch(error){throw error;}
+}
+async function collectPdfBackupFiles(){
+ const files=[],missing=[],cloud=window.KoujiCloud,seenIds=new Set();
+ for(const meta of (db.pdfs||[])){
+  if(!meta||!/^[A-Za-z0-9_-]+$/.test(String(meta.id||''))||seenIds.has(String(meta.id)))throw Error('写真PDFのIDが未設定・重複、またはZIPに使用できない形式です。現場の写真PDF一覧を確認してください。');
+  seenIds.add(String(meta.id));
+  let record=await getPdfRecord(meta.id),blob=await pdfBlobIsUsable(record?.blob)?record.blob:null;const tried=[];
+  if(!blob&&cloud?.ready){
+   const userId=cloud.user.id,projectId=meta.projectId,id=String(meta.id||'');
+   const raw=String(meta.storagePath||'').replace(/^\/+|\/+$/g,'');
+   let normalized=raw;while(normalized.startsWith('field-pdfs/'))normalized=normalized.slice('field-pdfs/'.length);
+   const folder=userId+'/'+projectId;
+   const candidates=[...new Set([normalized,folder+'/'+id+'.pdf',folder+'/'+id,folder+'/'+id+'.pdf#'+(meta.fileName||''),folder+'/'+id+'#'+(meta.fileName||'')].filter(Boolean))];
+   for(const path of candidates){
+    tried.push(path);const result=await cloud.client.storage.from('field-pdfs').download(path);
+    if(!result.error&&result.data){if(await pdfBlobIsUsable(result.data)){blob=result.data;meta.storagePath=path;break;}}
+    const message=String(result.error?.message||result.error||'');
+    if(!/object not found|not found|404/i.test(message))throw Error('写真PDF「'+(meta.fileName||meta.id)+'」の取得に失敗しました。保存先：'+path+'／'+message);
+   }
+   // 旧形式ではファイル名に「.pdf#表示名」が付いている場合があるため、
+   // 現場フォルダを一覧し、PDF IDで始まる実ファイル名を照合する。
+   if(!blob){
+    const listed=await cloud.client.storage.from('field-pdfs').list(folder,{limit:1000});
+    if(listed.error)throw Error('写真PDFの保存フォルダを確認できません：'+listed.error.message);
+    const matches=(listed.data||[]).filter(x=>x.name===id+'.pdf'||x.name===id||x.name.startsWith(id+'.pdf#')||x.name.startsWith(id+'#'));
+    for(const item of matches){
+     const path=folder+'/'+item.name;tried.push(path);
+     const result=await cloud.client.storage.from('field-pdfs').download(path);
+     if(!result.error&&result.data){if(await pdfBlobIsUsable(result.data)){blob=result.data;meta.storagePath=path;break;}}
+     const message=String(result.error?.message||result.error||'');
+     if(!/object not found|not found|404/i.test(message))throw Error('写真PDF「'+(meta.fileName||meta.id)+'」の取得に失敗しました。保存先：'+path+'／'+message);
+    }
+   }
+   // 保存先の現場IDが旧データと異なる場合に備え、
+   // ログイン中ユーザーが参照できるバケット内を検索してPDF IDで照合する。
+   if(!blob){
+    const queue=[{path:'',depth:0}],visited=new Set();
+    while(queue.length&&!blob){
+     const current=queue.shift();if(visited.has(current.path)||current.depth>12)continue;visited.add(current.path);
+     let offset=0;
+     while(!blob){
+      const page=await cloud.client.storage.from('field-pdfs').list(current.path,{limit:1000,offset});
+      if(page.error)throw Error('写真PDFの保存先を検索できません：'+page.error.message);
+      const entries=page.data||[];
+      for(const item of entries){
+       if(item.id===null){queue.push({path:current.path?current.path+'/'+item.name:item.name,depth:current.depth+1});continue;}
+       if(item.name===id+'.pdf'||item.name===id||item.name.startsWith(id+'.pdf#')||item.name.startsWith(id+'#')){
+        const path=current.path?current.path+'/'+item.name:item.name;tried.push(path);
+        const result=await cloud.client.storage.from('field-pdfs').download(path);
+        if(!result.error&&result.data){if(await pdfBlobIsUsable(result.data)){blob=result.data;meta.storagePath=path;break;}}
+        const message=String(result.error?.message||result.error||'');
+        if(!/object not found|not found|404/i.test(message))throw Error('写真PDF「'+(meta.fileName||meta.id)+'」の取得に失敗しました。保存先：'+path+'／'+message);
+       }
+      }
+      if(blob||entries.length<1000)break;offset+=entries.length;
+     }
+    }
+   }
+  }
+  if(!blob){missing.push((meta.fileName||meta.id)+'（ID: '+meta.id+'）'+(tried.length?'／確認した保存先: '+tried.join('、'):'／端末・クラウドともに取得不可'));continue;}
+  files.push({id:meta.id,fileName:meta.fileName||'現場写真.pdf',mimeType:'application/pdf',blob});
+ }
+ if(missing.length)throw Error('写真PDF '+missing.length+'件の実ファイルが見つからないため、完全なZIPバックアップを作成できません。\\n'+missing.join('\\n')+'\\nPDFの保存先または元ファイルを確認してください。');
+ return files;
+}
+function zipCrc32(bytes){let crc=0xffffffff;for(let i=0;i<bytes.length;i++){crc^=bytes[i];for(let j=0;j<8;j++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}return(crc^0xffffffff)>>>0;}
+function zipDosDateTime(date=new Date()){const year=Math.max(1980,date.getFullYear());return{time:(date.getHours()<<11)|(date.getMinutes()<<5)|(Math.floor(date.getSeconds()/2)),date:((year-1980)<<9)|((date.getMonth()+1)<<5)|date.getDate()};}
+function zipU16(v,o,n){v.setUint16(o,n,true)}function zipU32(v,o,n){v.setUint32(o,n>>>0,true)}
+async function zipCrc32Blob(blob){
+ let crc=0xffffffff;
+ for(let offset=0;offset<blob.size;offset+=1024*1024){const chunk=new Uint8Array(await blob.slice(offset,offset+1024*1024).arrayBuffer());for(let i=0;i<chunk.length;i++){crc^=chunk[i];for(let j=0;j<8;j++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}}
+ return(crc^0xffffffff)>>>0;
+}
+async function createStoredZip(entries){
+ const encoder=new TextEncoder(),locals=[],centrals=[],names=new Set();let offset=0;
+ for(const entry of entries){
+  if(!entry||typeof entry.name!=='string'||!entry.name||names.has(entry.name))throw Error('ZIP内のファイル名が空、または重複しています');names.add(entry.name);
+  const name=encoder.encode(entry.name),data=entry.data instanceof Blob?entry.data:(entry.data instanceof Uint8Array?new Blob([entry.data]):new Blob([entry.data]));
+  const size=data.size;if(name.length>65535||size>0xffffffff||offset>0xffffffff)throw Error('ZIP形式の上限を超えています');
+  const crc=await zipCrc32Blob(data),dt=zipDosDateTime(),local=new Uint8Array(30+name.length),lv=new DataView(local.buffer);
+  zipU32(lv,0,0x04034b50);zipU16(lv,4,20);zipU16(lv,6,0x0800);zipU16(lv,8,0);zipU16(lv,10,dt.time);zipU16(lv,12,dt.date);zipU32(lv,14,crc);zipU32(lv,18,size);zipU32(lv,22,size);zipU16(lv,26,name.length);zipU16(lv,28,0);local.set(name,30);locals.push(local,data);
+  const central=new Uint8Array(46+name.length),cv=new DataView(central.buffer);zipU32(cv,0,0x02014b50);zipU16(cv,4,20);zipU16(cv,6,20);zipU16(cv,8,0x0800);zipU16(cv,10,0);zipU16(cv,12,dt.time);zipU16(cv,14,dt.date);zipU32(cv,16,crc);zipU32(cv,20,size);zipU32(cv,24,size);zipU16(cv,28,name.length);zipU16(cv,30,0);zipU16(cv,32,0);zipU16(cv,34,0);zipU16(cv,36,0);zipU32(cv,38,0);zipU32(cv,42,offset);central.set(name,46);centrals.push(central);
+  offset+=local.length+size;if(offset>1024*1024*1024)throw Error('バックアップが1GBを超えました。写真PDFを整理してから再度作成してください。');
+ }
+ const centralOffset=offset,centralSize=centrals.reduce((n,x)=>n+x.length,0);if(entries.length>65535||centralOffset+centralSize>0xffffffff)throw Error('ZIP形式の上限を超えています');if(centralOffset+centralSize+22>1024*1024*1024)throw Error('バックアップが1GBを超えました。写真PDFを整理してから再度作成してください。');
+ const end=new Uint8Array(22),ev=new DataView(end.buffer);zipU32(ev,0,0x06054b50);zipU16(ev,4,0);zipU16(ev,6,0);zipU16(ev,8,entries.length);zipU16(ev,10,entries.length);zipU32(ev,12,centralSize);zipU32(ev,16,centralOffset);zipU16(ev,20,0);return new Blob([...locals,...centrals,end],{type:'application/zip'});
+}
+async function readStoredZip(file){
+ if(!file||!Number.isFinite(file.size)||file.size<22)throw Error('ZIPファイルが空か、サイズが不正です');
+ if(file.size>1024*1024*1024)throw Error('ZIPファイルが1GBを超えています。端末のメモリ不足を避けるため、この端末では復元できません。');
+ const bytes=new Uint8Array(await file.arrayBuffer()),view=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);let eocd=-1;
+ for(let p=Math.max(0,bytes.length-65557);p<=bytes.length-22;p++){if(view.getUint32(p,true)===0x06054b50)eocd=p;}
+ if(eocd<0)throw Error('ZIPの終了情報が見つかりません');
+ if(view.getUint16(eocd+4,true)!==0||view.getUint16(eocd+6,true)!==0)throw Error('複数ディスク形式のZIPには対応していません');
+ const count=view.getUint16(eocd+10,true),entriesOnDisk=view.getUint16(eocd+8,true),centralSize=view.getUint32(eocd+12,true),centralOffset=view.getUint32(eocd+16,true);if(entriesOnDisk!==count)throw Error('ZIPのファイル数情報が一致しません');
+ if(count===0xffff||centralSize===0xffffffff||centralOffset===0xffffffff)throw Error('ZIP64形式には対応していません');
+ if(count>10000)throw Error('ZIP内のファイル数が上限（10,000件）を超えています');
+ if(centralOffset+centralSize>eocd||centralOffset>bytes.length)throw Error('ZIPのファイル一覧の位置が不正です');
+ let p=centralOffset;const files=new Map();
+ for(let n=0;n<count;n++){
+  if(p+46>bytes.length||view.getUint32(p,true)!==0x02014b50)throw Error('ZIPのファイル一覧が不正です');
+  const flags=view.getUint16(p+8,true),method=view.getUint16(p+10,true),crc=view.getUint32(p+16,true),compressedSize=view.getUint32(p+20,true),size=view.getUint32(p+24,true),nameLen=view.getUint16(p+28,true),extraLen=view.getUint16(p+30,true),commentLen=view.getUint16(p+32,true),localOffset=view.getUint32(p+42,true);
+  if(flags&1)throw Error('暗号化されたZIPには対応していません');
+  if(method!==0||compressedSize!==size)throw Error('このZIPの圧縮方式には対応していません。工事管理アプリで作成したZIPを選択してください。');
+  if(p+46+nameLen+extraLen+commentLen>bytes.length)throw Error('ZIPのファイル名または追加情報が途中で切れています');
+  const name=new TextDecoder().decode(bytes.slice(p+46,p+46+nameLen));
+  if(!name||name.startsWith('/')||name.includes('\\')||name.split('/').some(part=>part==='..'||part==='.'||part===''))throw Error('ZIP内に不正なファイル名があります');
+  if(files.has(name))throw Error('ZIP内に同じ名前のファイルが重複しています：'+name);
+  if(localOffset+30>bytes.length||view.getUint32(localOffset,true)!==0x04034b50)throw Error('ZIP内のファイル情報が不正です：'+name);
+  const localFlags=view.getUint16(localOffset+6,true),localMethod=view.getUint16(localOffset+8,true),localNameLen=view.getUint16(localOffset+26,true),localExtraLen=view.getUint16(localOffset+28,true);
+  if(localFlags!==flags||localMethod!==method)throw Error('ZIP内のヘッダー情報が一致しません：'+name);
+  const localName=new TextDecoder().decode(bytes.slice(localOffset+30,localOffset+30+localNameLen));if(localName!==name)throw Error('ZIP内のファイル名が一致しません');
+  const start=localOffset+30+localNameLen+localExtraLen,end=start+size;if(start>bytes.length||end>bytes.length)throw Error('ZIP内のファイルが途中で切れています：'+name);
+  if(end>centralOffset)throw Error('ZIP内のファイルデータが一覧領域と重なっています：'+name);
+  const content=bytes.slice(start,end);if(zipCrc32(content)!==crc)throw Error('ZIP内のファイルが破損しています：'+name);
+  files.set(name,content);p+=46+nameLen+extraLen+commentLen;
+ }
+ if(p!==centralOffset+centralSize)throw Error('ZIPのファイル一覧の長さが一致しません');
+ return files;
+}
+async function parseFieldBackupFile(file){if(!String(file.name||'').toLowerCase().endsWith('.zip'))return JSON.parse(await file.text());const files=await readStoredZip(file),raw=files.get('data.json');if(!raw)throw Error('ZIP内にdata.jsonがありません');const parsed=JSON.parse(new TextDecoder().decode(raw));if(!['kouji-field-backup','kouji-combined-backup'].includes(parsed?.format))throw Error('工事管理アプリのZIPバックアップではありません');const allowed=parsed.format==='kouji-combined-backup'?[1,2]:[1,2,3];if(!allowed.includes(Number(parsed.version)))throw Error('このバックアップ形式のバージョンには対応していません：'+String(parsed.version));const pdfFiles=[],pdfMetadata=parsed.format==='kouji-combined-backup'?parsed.data?.fieldData?.pdfs:parsed.data?.pdfs;for(const meta of(Array.isArray(pdfMetadata)?pdfMetadata:[])){if(!meta||typeof meta.id!=='string'||!meta.id)throw Error('写真PDFの管理情報に不正なIDがあります');const bytes=files.get('pdfs/'+meta.id+'.pdf');if(!bytes)continue;pdfFiles.push({id:meta.id,fileName:meta.fileName||'現場写真.pdf',mimeType:'application/pdf',blob:new Blob([bytes],{type:'application/pdf'})});}return{...parsed,pdfFiles};}
+async function downloadCombinedBackup(){
+ const status=document.getElementById('fieldBackupStatus');
+ try{
+  if(status)status.textContent='現場・見積請求データの同期状態と写真PDFを確認しています…';
+  const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('共有ログインを確認できません。共有設定からログインしてください。');
+  if(!fieldCloudReady){
+   const diag=fieldSyncDiagnostics||{};
+   const details=['状態：'+(diag.status||'不明'),'端末revision：'+(diag.localRevision??'不明'),'クラウドrevision：'+(diag.cloudRevision??'不明'),diag.conflicts?.length?'競合：'+diag.conflicts.join('、'):'',diag.backupKey?'端末退避データ：'+diag.backupKey:''].filter(Boolean).join(' / ');
+   throw Error('現場データの同期状態を確認できません。'+details+'。同期診断で確認してからバックアップしてください。');
+  }
+  const {data:fieldDoc,error:fieldError}=await cloud.client.from('shared_documents').select('revision,payload').eq('document_key','field_data').maybeSingle();
+  if(fieldError)throw fieldError;if(!fieldDoc?.payload)throw Error('クラウド上の現場データが見つかりません。');
+  const pendingField=localStorage.getItem(FIELD_PENDING_KEY)==='1';
+  if(Number(fieldDoc.revision)>Number(fieldCloudRevision||0)){
+   if(pendingField)throw Error('別端末の更新と、この端末の未同期変更が重なっています。データを混ぜずに保存するため、同期診断で差分を解消してから再度バックアップしてください。');
+   if(!Array.isArray(fieldDoc.payload.projects)||!Array.isArray(fieldDoc.payload.visits)||!Array.isArray(fieldDoc.payload.dimensions)||!Array.isArray(fieldDoc.payload.schedules))throw Error('最新のクラウド現場データの形式が不正です。');
+   db=cloneFieldData(fieldDoc.payload);if(!Array.isArray(db.pdfs))db.pdfs=[];
+   fieldCloudRevision=Number(fieldDoc.revision);fieldCloudBaseData=cloneFieldData(db);
+   localStorage.setItem(key,JSON.stringify(db));localStorage.setItem('koujiFieldCloudRevision_v1',String(fieldCloudRevision));
+  }else if(Number(fieldDoc.revision)<Number(fieldCloudRevision||0)){
+   throw Error('現場データの同期番号が一致しません。安全のためバックアップを中止しました。');
+  }
+  const {data:invoiceDoc,error}=await cloud.client.from('shared_documents').select('revision,payload').eq('document_key','invoice_data').maybeSingle();
+  if(error)throw error;if(!invoiceDoc?.payload)throw Error('クラウド上の見積・請求データが見つかりません。初回移行状態を確認してください。');
+  const localInvoiceRaw=localStorage.getItem('koujiAppData'),localInvoiceRevision=Number(localStorage.getItem('koujiInvoiceCloudRevision_v1')||0),cloudInvoiceRevision=Number(invoiceDoc.revision||0);
+  if(localInvoiceRaw&&localInvoiceRevision>=cloudInvoiceRevision){
+   let localInvoice;try{localInvoice=JSON.parse(localInvoiceRaw)}catch(e){throw Error('端末内の見積・請求データを読み取れません。先に見積作成画面で状態を確認してください。');}
+   const stable=value=>value&&typeof value==='object'?(Array.isArray(value)?value.map(stable):Object.fromEntries(Object.keys(value).sort().map(k=>[k,stable(value[k])] ))):value;
+   if(JSON.stringify(stable(localInvoice))!==JSON.stringify(stable(invoiceDoc.payload)))throw Error('端末内にクラウド未反映の可能性がある見積・請求データを検出しました。見積作成画面を開き、同期完了を確認してから再度バックアップしてください。端末データは変更していません。');
+  }
+  const fieldSnapshot=cloneFieldData(db),pdfFiles=await collectPdfBackupFiles();
+  if((fieldSnapshot.pdfs||[]).length!==pdfFiles.length)throw Error('写真PDFの管理情報と実ファイル数が一致しません。完全なバックアップを作成できません。');
+  const [fieldVerify,invoiceVerify]=await Promise.all([cloud.client.from('shared_documents').select('revision').eq('document_key','field_data').maybeSingle(),cloud.client.from('shared_documents').select('revision').eq('document_key','invoice_data').maybeSingle()]);
+  if(fieldVerify.error)throw fieldVerify.error;if(invoiceVerify.error)throw invoiceVerify.error;
+  if(Number(fieldVerify.data?.revision)!==Number(fieldDoc.revision)||Number(invoiceVerify.data?.revision)!==Number(invoiceDoc.revision))throw Error('バックアップ作成中に別端末でデータが更新されました。異なる時点のデータを混ぜないため、今回のバックアップは中止しました。少し待ってから再実行してください。');
+  if(localStorage.getItem(key)!==JSON.stringify(fieldSnapshot))throw Error('バックアップ作成中にこの端末の現場データが変更されました。変更後の内容を含めるため、もう一度バックアップしてください。');
+  if(localStorage.getItem('koujiAppData')!==localInvoiceRaw||Number(localStorage.getItem('koujiInvoiceCloudRevision_v1')||0)!==localInvoiceRevision)throw Error('バックアップ作成中にこの端末の見積・請求データが変更されました。変更後の内容を含めるため、もう一度バックアップしてください。');
+  const backup={format:'kouji-combined-backup',version:2,createdAt:new Date().toISOString(),appVersion:'v270',source:{fieldRevision:Number(fieldDoc.revision),invoiceRevision:cloudInvoiceRevision,fieldHadPendingLocalChanges:pendingField},data:{fieldData:fieldSnapshot,invoiceData:invoiceDoc.payload}};
+  const viewerResponse=await fetch('./offline-viewer.html',{cache:'no-store'});if(!viewerResponse.ok)throw Error('オフライン閲覧アプリを取得できません。ページを更新してから再度バックアップしてください。');const viewerHtml=await viewerResponse.text();if(!viewerHtml.includes('閲覧専用')||!viewerHtml.includes('dataFile'))throw Error('オフライン閲覧アプリの内容を検証できません。バックアップを中止しました。');const encoder=new TextEncoder(),entries=[{name:'data.json',data:encoder.encode(JSON.stringify(backup))},{name:'offline-viewer.html',data:encoder.encode(viewerHtml)},{name:'README.txt',data:encoder.encode('工事管理アプリ 統合バックアップ\\n\\n【閲覧専用で開く】\\n1. ZIPをフォルダーに展開します。\\n2. offline-viewer.html をブラウザで開きます。\\n3. data.json を選択します。\\n\\nこの閲覧用画面はオフライン・閲覧専用です。編集・保存・同期は行いません。\\n通常アプリへの復元は、アプリの共有設定から行ってください。\\ndata.json：現場・見積請求データ\\npdfs/：写真PDFの実ファイル') }];
+  for(const pdf of pdfFiles)entries.push({name:'pdfs/'+pdf.id+'.pdf',data:pdf.blob});
+  const blob=await createStoredZip(entries),url=URL.createObjectURL(blob),a=document.createElement('a'),d=new Date(),stamp=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('');
+  a.href=url;a.download='工事管理_統合バックアップ_'+stamp+'.zip';a.style.display='none';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+  if(status)status.textContent='統合バックアップを作成しました。現場 '+fieldSnapshot.projects.length+'件・見積履歴 '+(invoiceDoc.payload.jobs||[]).length+'件・写真PDF '+pdfFiles.length+'件を含みます。'+(pendingField?'（端末側の未同期変更も含めて保存）':'')+' ダウンロードフォルダを確認してください。';return true;
+ }catch(e){const message=e?.message||String(e);if(status)status.textContent='統合バックアップを作成できませんでした：'+message;window.__lastCombinedBackupError=message;if(window.parent===window)alert('統合バックアップを作成できませんでした。データは変更していません。\\n'+message);return false;}
+}
+async function downloadFieldBackup(auto=false){
+ const status=document.getElementById('fieldBackupStatus');
+ try{
+  if(status)status.textContent='写真PDFの実ファイルを集めてZIPを作成しています。画面を閉じないでください。';
+  const pdfFiles=await collectPdfBackupFiles(),backup={format:'kouji-field-backup',version:3,createdAt:new Date().toISOString(),appVersion:'v232',data:cloneFieldData(db)};
+  const encoder=new TextEncoder(),entries=[{name:'data.json',data:encoder.encode(JSON.stringify(backup))}];
+  for(const pdf of pdfFiles)entries.push({name:'pdfs/'+pdf.id+'.pdf',data:pdf.blob});
+  const blob=await createStoredZip(entries),url=URL.createObjectURL(blob),a=document.createElement('a'),d=new Date(),stamp=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('');
+  a.href=url;a.download='工事管理_現場バックアップ_'+stamp+'.zip';a.style.display='none';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+  if(auto)localStorage.setItem(FIELD_BACKUP_LAST_KEY,String(Date.now()));
+  if(status)status.textContent=(auto?'週次自動バックアップを作成しました。':'ZIPバックアップを作成しました。')+' 写真PDF '+pdfFiles.length+'件を個別ファイルで格納しました。ダウンロードフォルダを確認してください。';return true;
+ }catch(e){if(status)status.textContent='バックアップできませんでした：'+(e.message||e);alert('ZIPバックアップを作成できませんでした。写真PDFを含めて保存できていません。\\n'+(e.message||e));return false;}
+}
+document.getElementById('fieldBackupButton')?.addEventListener('click',()=>downloadFieldBackup(false));
+document.getElementById('fieldRestoreButton')?.addEventListener('click',()=>document.getElementById('fieldRestoreFile').click());
+
+function restoreStableValue(v){if(v===null||typeof v!=='object')return JSON.stringify(v);if(Array.isArray(v))return '['+v.map(restoreStableValue).join(',')+']';return '{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+restoreStableValue(v[k])).join(',')+'}';}
+function restoreItemId(v){const id=v?.id??v?.key??v?.code??v?.sku;return id==null||String(id)===''?null:String(id);}
+async function buildSelectableRestore(currentField,incomingField,currentInvoice,incomingInvoice,pdfFiles){
+ const groups=[['現場','projects','現場'],['現場','visits','訪問履歴'],['現場','dimensions','寸法記録'],['現場','schedules','工事予定'],['現場','pdfs','写真PDF管理情報']];
+ if(incomingInvoice)groups.push(['見積・請求','items','見積項目'],['見積・請求','jobs','見積・請求履歴']);
+ const changes=[],pdfArchiveIds=new Set((pdfFiles||[]).map(x=>String(x.id)));
+ for(const [scope,key,label] of groups){const cur=scope==='現場'?currentField:currentInvoice,inc=scope==='現場'?incomingField:incomingInvoice;const old=Array.isArray(cur?.[key])?cur[key]:[],next=Array.isArray(inc?.[key])?inc[key]:[],oldMap=new Map(),seen=new Set();
+  for(const x of old){const id=restoreItemId(x);if(!id)throw Error(label+'の現在データに安定したIDがない項目があります。安全のため復元を停止しました。');if(oldMap.has(id))throw Error(label+'の現在データにID重複があります：'+id);oldMap.set(id,x);}
+  for(const x of next){const id=restoreItemId(x);if(!id)throw Error(label+'のバックアップに安定したIDがない項目があります。安全のため復元を停止しました。');if(seen.has(id))throw Error(label+'のバックアップにID重複があります：'+id);seen.add(id);const before=oldMap.get(id);if(!before)changes.push({scope,key,label,id,value:x,type:'追加',checked:true,disabled:key==='pdfs'&&!pdfArchiveIds.has(id)});else if(restoreStableValue(before)!==restoreStableValue(x))changes.push({scope,key,label,id,value:x,before,type:'変更',checked:false,disabled:key==='pdfs'&&!pdfArchiveIds.has(id)});}
+ }
+ const settingsChanged=!!incomingInvoice&&restoreStableValue(currentInvoice?.settings||{})!==restoreStableValue(incomingInvoice.settings||{});
+ const dlg=document.createElement('dialog');dlg.style.cssText='width:min(900px,94vw);max-height:88vh;overflow:auto;border:1px solid #b8c8d8;border-radius:14px;padding:18px;color:#123;';const h=document.createElement('h2');h.textContent='バックアップ差分の確認';dlg.append(h);
+ const p=document.createElement('p');p.textContent='追加は初期選択、変更は初期未選択です。取り込む項目だけチェックしてください。現在だけにあるデータは保持し、削除は一切行いません。';dlg.append(p);
+ const summary=document.createElement('p');summary.textContent='追加 '+changes.filter(x=>x.type==='追加').length+'件／変更 '+changes.filter(x=>x.type==='変更').length+'件';dlg.append(summary);
+ const list=document.createElement('div');list.style.cssText='max-height:58vh;overflow:auto;';const controls=[];
+ for(const x of changes){const row=document.createElement('div');row.style.cssText='border:1px solid #d5e0ea;border-radius:8px;padding:10px;margin:8px 0;';const title=document.createElement('strong');title.textContent=x.scope+' / '+x.label+' / '+x.id+'（'+x.type+'）';row.append(title);const detail=document.createElement('div');detail.style.cssText='font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;color:#456;margin:6px 0';detail.textContent='バックアップ：'+restoreStableValue(x.value).slice(0,400);row.append(detail);if(x.before){const old=document.createElement('div');old.style.cssText=detail.style.cssText;old.textContent='現在：'+restoreStableValue(x.before).slice(0,400);row.append(old);}const label=document.createElement('label');label.style.display='block';const cb=document.createElement('input');cb.type='checkbox';cb.checked=x.checked&&!x.disabled;cb.disabled=x.disabled;label.append(cb,document.createTextNode(x.disabled?' PDF実ファイルがZIPにないため選択できません':' このバックアップ内容を取り込む'));row.append(label);list.append(row);controls.push({entry:x,cb});}
+ if(!changes.length){const none=document.createElement('p');none.textContent='現場・見積データに追加または変更の差分はありません。';list.append(none);}dlg.append(list);
+ let settingsCb=null;if(settingsChanged){const row=document.createElement('label');row.style.cssText='display:block;padding:10px;border:1px solid #d5e0ea;border-radius:8px;margin:8px 0;';settingsCb=document.createElement('input');settingsCb.type='checkbox';row.append(settingsCb,document.createTextNode(' 見積・請求の会社・設定をバックアップ内容に変更する'));dlg.append(row);}
+ const foot=document.createElement('div');foot.style.cssText='display:flex;gap:10px;justify-content:flex-end;margin-top:14px;';const cancel=document.createElement('button');cancel.type='button';cancel.textContent='キャンセル';const apply=document.createElement('button');apply.type='button';apply.textContent='選択した差分を復元';foot.append(cancel,apply);dlg.append(foot);document.body.append(dlg);
+ const selected=await new Promise(resolve=>{cancel.onclick=()=>{dlg.close();resolve(null);};dlg.addEventListener('cancel',e=>{e.preventDefault();dlg.close();resolve(null);},{once:true});apply.onclick=()=>{dlg.close();resolve(controls.filter(x=>x.cb.checked).map(x=>x.entry).concat(settingsCb?.checked?[{scope:'見積・請求',key:'settings',id:'settings',value:incomingInvoice.settings,type:'設定変更'}]:[]));};dlg.showModal();});dlg.remove();if(selected===null)return null;
+ const merge=(cur,keys,scope)=>{const out={...(cur||{})};for(const key of keys){const arr=Array.isArray(cur?.[key])?cur[key].slice():[];const map=new Map(arr.map((x,i)=>[restoreItemId(x),i]));for(const e of selected.filter(x=>x.scope===scope&&x.key===key)){const at=map.get(e.id);if(at==null){map.set(e.id,arr.length);arr.push(e.value);}else arr[at]=e.value;}out[key]=arr;}return out;};
+ const field=merge(currentField,['projects','visits','dimensions','schedules','pdfs'],'現場');let invoice=null;if(incomingInvoice){invoice=merge(currentInvoice,['items','jobs'],'見積・請求');if(selected.some(x=>x.scope==='見積・請求'&&x.key==='settings'))invoice.settings=incomingInvoice.settings;}
+ return{field,invoice,selectedPdfIds:new Set(selected.filter(x=>x.key==='pdfs').map(x=>x.id)),selectedCount:selected.length,invoiceChanged:selected.some(x=>x.scope==='見積・請求')};
+}
+document.getElementById('fieldRestoreFile')?.addEventListener('change',async event=>{
+ const file=event.target.files?.[0];if(!file)return;const status=document.getElementById('fieldBackupStatus');let invoiceRollback=null,fieldRollback=null,cloud=null,uploadedPdfPaths=[],localRestoreSnapshot=null,localPdfSnapshot=[],fieldRestoreSaved=false,localRestoreChanged=false,localInvoiceChanged=false;
+ try{
+  const parsed=await parseFieldBackupFile(file),isCombined=parsed?.format==='kouji-combined-backup',backup=isCombined?parsed.data?.fieldData:(parsed?.format==='kouji-field-backup'?parsed.data:parsed),invoiceIncoming=isCombined?parsed.data?.invoiceData:null;
+  if(!backup||!Array.isArray(backup.projects))throw Error('現場データのバックアップとして認識できません');
+  if(isCombined&&(!invoiceIncoming||!Array.isArray(invoiceIncoming.items)||!Array.isArray(invoiceIncoming.jobs)||!invoiceIncoming.settings||typeof invoiceIncoming.settings!=='object'||Array.isArray(invoiceIncoming.settings)))throw Error('統合バックアップ内の見積・請求データが正しくありません');
+  const pdfFiles=['kouji-field-backup','kouji-combined-backup'].includes(parsed?.format)&&Array.isArray(parsed.pdfFiles)?parsed.pdfFiles:[];
+  const pdfMetadata=Array.isArray(backup.pdfs)?backup.pdfs:[];
+  const projectIds=new Set((backup.projects||[]).map(x=>String(x?.id??'')));
+  if(projectIds.size!==(backup.projects||[]).length||projectIds.has(''))throw Error('現場データにIDの重複または未設定があります。復元を中止しました。');
+  const metadataIds=pdfMetadata.map(x=>String(x?.id??''));
+  if(metadataIds.some(x=>!x)||new Set(metadataIds).size!==metadataIds.length)throw Error('写真PDFの管理情報にIDの重複または未設定があります。');
+  if(pdfMetadata.some(x=>!x.projectId||!projectIds.has(String(x.projectId))))throw Error('写真PDFの保存先現場がバックアップ内に存在しません。現場と写真PDFの対応を確認してください。');
+  const archiveIds=pdfFiles.map(x=>String(x?.id??''));
+  if(archiveIds.some(x=>!x)||new Set(archiveIds).size!==archiveIds.length)throw Error('ZIP内の写真PDF IDに重複または未設定があります。');
+  for(const entry of pdfFiles){if(!(entry.blob instanceof Blob)||!await pdfBlobIsUsable(entry.blob))throw Error('ZIP内にPDFとして読み取れない写真ファイルがあります：'+String(entry.fileName||entry.id));}
+  if(pdfMetadata.length&&!pdfFiles.length&&!confirm('このバックアップには写真PDFの管理情報はありますが、PDF実ファイルは含まれていません。PDFは復元されません。現場データだけを復元しますか？'))return;
+  const fileIds=new Set(pdfFiles.map(x=>x?.id));
+  const missing=pdfMetadata.filter(x=>!fileIds.has(x.id));
+  if(missing.length&&!confirm('バックアップ内の写真PDF '+missing.length+'件は実ファイルがありません。実ファイルがあるPDF '+(pdfFiles.length)+'件と現場データを復元しますか？'))return;
+  if(!fieldCloudReady||localStorage.getItem(FIELD_PENDING_KEY)==='1')throw Error('この端末に未同期データ、または同期保留があります。先に同期診断で端末とクラウドを一致させてから復元してください。データは変更していません。');
+  cloud=await window.KoujiCloudReady;if(!cloud?.ready)throw Error('クラウド認証を確認できません。復元は実行していません。');
+  const currentField=await cloud.client.from('shared_documents').select('revision,payload').eq('document_key','field_data').maybeSingle();if(currentField.error)throw currentField.error;if(!currentField.data?.payload)throw Error('現在の現場データを確認できません。復元を中止しました。');fieldRollback={payload:currentField.data.payload,revision:Number(currentField.data.revision),savedRevision:null};
+  let currentInvoicePayload=null;if(isCombined){const currentInvoice=await cloud.client.from('shared_documents').select('revision,payload').eq('document_key','invoice_data').maybeSingle();if(currentInvoice.error)throw currentInvoice.error;if(!currentInvoice.data?.payload)throw Error('現在の見積・請求データを確認できません。復元を中止しました。');currentInvoicePayload=currentInvoice.data.payload;invoiceRollback={payload:currentInvoicePayload,revision:Number(currentInvoice.data.revision),savedRevision:null};}
+  const selection=await buildSelectableRestore(currentField.data.payload,backup,currentInvoicePayload,invoiceIncoming,pdfFiles);if(!selection)return;
+  if(selection.selectedCount===0){status.textContent='取り込む差分はありません。現在のデータは変更していません。';return;}
+  const mergedProjectIds=new Set((selection.field.projects||[]).map(x=>String(x.id)));
+  for(const key of ['visits','dimensions','schedules','pdfs'])for(const item of (selection.field[key]||[])){if(item?.projectId&&!mergedProjectIds.has(String(item.projectId)))throw Error('復元対象の'+key+'に保存先現場がありません：'+String(item.id||item.projectId)+'。現場も選択してからやり直してください。');}
+  const restored=selection.field,invoiceSelected=selection.invoice,selectedPdfFiles=pdfFiles.filter(x=>selection.selectedPdfIds.has(String(x.id)));
+  const restoreEpoch='restore-'+Date.now()+'-'+Math.random().toString(36).slice(2,10);restored.__restoreEpoch=restoreEpoch;const counts=fieldDataCounts(restored);
+  if(!confirm('【差分選択復元】選択した差分 '+selection.selectedCount+'件を取り込みます。現在だけにあるデータは保持し、削除は行いません。\\n\\n復元後：現場 '+counts.projects+'件／訪問 '+counts.visits+'件／寸法 '+counts.dimensions+'件／予定 '+counts.schedules+'件／写真PDF '+counts.pdfs+'件／PDF実ファイル '+selectedPdfFiles.length+'件\\n\\n実行しますか？'))return;
+  localRestoreSnapshot={data:cloneFieldData(db),raw:localStorage.getItem(key),revision:localStorage.getItem('koujiFieldCloudRevision_v1'),base:localStorage.getItem(FIELD_BASE_KEY),restoreEpoch:localStorage.getItem('koujiFieldRestoreEpoch_v1'),pending:localStorage.getItem(FIELD_PENDING_KEY),firstSync:localStorage.getItem(FIELD_FIRST_SYNC_OK_KEY),invoiceRaw:localStorage.getItem('koujiAppData'),invoiceRevision:localStorage.getItem('koujiInvoiceCloudRevision_v1'),invoiceBase:localStorage.getItem('koujiInvoiceCloudBase_v1')};
+  for(const oldMeta of(localRestoreSnapshot.data.pdfs||[])){const oldRecord=await getPdfRecord(oldMeta.id);if(oldRecord?.blob)localPdfSnapshot.push(oldRecord);}
+  fieldSyncTimers.forEach(clearTimeout);fieldSyncTimers=[];fieldSyncWindowStarted=false;await fieldCloudQueue.catch(()=>{});
+  if(isCombined&&selection.invoiceChanged){const invoiceSave=await cloud.client.rpc('save_shared_document',{p_document_key:'invoice_data',p_payload:invoiceSelected,p_expected_revision:invoiceRollback.revision});if(invoiceSave.error)throw invoiceSave.error;const invoiceRow=Array.isArray(invoiceSave.data)?invoiceSave.data[0]:invoiceSave.data;if(!invoiceRow?.revision)throw Error('見積・請求データの保存結果を確認できません');invoiceRollback.savedRevision=Number(invoiceRow.revision);localInvoiceChanged=true;localStorage.setItem('koujiAppData',JSON.stringify(invoiceSelected));localStorage.setItem('koujiInvoiceCloudRevision_v1',String(invoiceRollback.savedRevision));localStorage.setItem('koujiInvoiceCloudBase_v1',JSON.stringify(invoiceSelected));}
+
+  status.textContent='写真PDFをクラウドに復元中です。画面を閉じないでください。';
+
+  const restoredBlobs=[];
+  for(const entry of selectedPdfFiles){
+   if(!entry?.id||!(entry.blob instanceof Blob))throw Error('写真PDF実ファイルの形式が不正です');
+   const meta=(restored.pdfs||[]).find(x=>String(x.id)===String(entry.id));if(!meta)continue;
+   if(!/^[A-Za-z0-9_-]+$/.test(String(meta.id||''))||!/^[A-Za-z0-9_-]+$/.test(String(meta.projectId||'')))throw Error('写真PDFのIDまたは現場IDに使用できない文字があります：'+String(meta.fileName||entry.id));
+   const blob=entry.blob;if(!await pdfBlobIsUsable(blob))throw Error('写真PDFの内容がPDFとして正しくありません：'+String(meta.fileName||entry.id));
+   const storagePath=cloud.user.id+'/'+meta.projectId+'/'+meta.id+'-'+restoreEpoch+'.pdf';
+   const {error:uploadError}=await cloud.client.storage.from('field-pdfs').upload(storagePath,blob,{contentType:'application/pdf',upsert:false});
+   if(uploadError)throw uploadError;
+   uploadedPdfPaths.push(storagePath);meta.storagePath=storagePath;restoredBlobs.push({id:meta.id,projectId:meta.projectId,fileName:meta.fileName||entry.fileName,blob,size:blob.size});
+  }
+  const {data:result,error:fieldSaveError}=await cloud.client.rpc('save_shared_document',{p_document_key:'field_data',p_payload:restored,p_expected_revision:fieldRollback.revision});
+  if(fieldSaveError){if(String(fieldSaveError.message||fieldSaveError).includes('revision_conflict'))throw Error('復元準備中に別端末で現場データが更新されました。新しいデータを上書きしないよう復元を中止しました。もう一度バックアップと現在のデータを確認してください。');throw fieldSaveError;}
+  const fieldRow=Array.isArray(result)?result[0]:result;if(!fieldRow?.revision)throw Error('クラウドの現場データ保存結果を確認できません');
+  fieldCloudRevision=Number(fieldRow.revision);fieldRollback.savedRevision=fieldCloudRevision;fieldRestoreSaved=true;
+  {
+   const pdfDb=await openPdfDb();
+   await new Promise((resolve,reject)=>{
+    const tx=pdfDb.transaction('pdfs','readwrite'),store=tx.objectStore('pdfs');
+    restoredBlobs.forEach(record=>store.put(record));
+    tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);
+   });
+  }
+  localRestoreChanged=true;db=cloneFieldData(restored);fieldCloudBaseData=cloneFieldData(restored);fieldCloudReady=true;
+  localStorage.setItem('koujiFieldRestoreEpoch_v1',restoreEpoch);
+  localStorage.setItem(key,JSON.stringify(restored));localStorage.setItem('koujiFieldCloudRevision_v1',String(fieldCloudRevision));
+  localStorage.setItem(FIELD_BASE_KEY,JSON.stringify(restored));localStorage.removeItem(FIELD_PENDING_KEY);localStorage.removeItem(FIELD_FIRST_SYNC_OK_KEY);
+  localStorage.setItem('koujiFieldLastSyncAt_v1',String(Date.now()));
+  updateFieldSyncState('バックアップファイルの内容で完全復元済み');
+  render();status.textContent='差分復元が完了しました。選択した写真PDF実ファイル '+restoredBlobs.length+'件も端末とクラウドに復元しました。';
+ }catch(e){let rollbackMessage='',fieldRollbackOk=!fieldRestoreSaved,invoiceRollbackOk=!invoiceRollback?.savedRevision;
+  if(fieldRollback?.savedRevision){try{const latest=await cloud.client.from('shared_documents').select('revision').eq('document_key','field_data').maybeSingle();if(latest.error)throw latest.error;if(!latest.data)throw Error('現場データの現在版が見つかりません');if(Number(latest.data.revision)!==Number(fieldRollback.savedRevision))throw Error('復元後に別端末から現場データが更新されたため、自動で上書き戻しはしません');const rollback=await cloud.client.rpc('save_shared_document',{p_document_key:'field_data',p_payload:fieldRollback.payload,p_expected_revision:Number(latest.data.revision)});if(rollback.error)throw rollback.error;fieldRollbackOk=true;const rollbackRow=Array.isArray(rollback.data)?rollback.data[0]:rollback.data;if(rollbackRow?.revision){fieldCloudRevision=Number(rollbackRow.revision);fieldCloudBaseData=cloneFieldData(fieldRollback.payload);localStorage.setItem('koujiFieldCloudRevision_v1',String(fieldCloudRevision));localStorage.setItem(FIELD_BASE_KEY,JSON.stringify(fieldRollback.payload));}rollbackMessage+=' 現場データは復元前の状態に戻しました。';}catch(rollbackError){rollbackMessage+=' 現場データの自動ロールバックを確認できません：'+(rollbackError.message||rollbackError);}}
+  if(invoiceRollback?.savedRevision){try{const latest=await cloud.client.from('shared_documents').select('revision').eq('document_key','invoice_data').maybeSingle();if(latest.error)throw latest.error;if(!latest.data)throw Error('見積・請求データの現在版が見つかりません');if(Number(latest.data.revision)!==Number(invoiceRollback.savedRevision))throw Error('復元後に別端末から見積・請求データが更新されたため、自動で上書き戻しはしません');const rollback=await cloud.client.rpc('save_shared_document',{p_document_key:'invoice_data',p_payload:invoiceRollback.payload,p_expected_revision:Number(latest.data.revision)});if(rollback.error)throw rollback.error;invoiceRollbackOk=true;const rollbackRow=Array.isArray(rollback.data)?rollback.data[0]:rollback.data;if(rollbackRow?.revision){localStorage.setItem('koujiInvoiceCloudRevision_v1',String(rollbackRow.revision));localStorage.setItem('koujiInvoiceCloudBase_v1',JSON.stringify(invoiceRollback.payload));}rollbackMessage+=' 見積・請求データは復元前の状態に戻しました。';}catch(rollbackError){rollbackMessage+=' 見積・請求データの自動ロールバックを確認できません：'+(rollbackError.message||rollbackError);}}
+  if(localInvoiceChanged&&invoiceRollbackOk&&localRestoreSnapshot){try{if(localRestoreSnapshot.invoiceRaw===null)localStorage.removeItem('koujiAppData');else localStorage.setItem('koujiAppData',localRestoreSnapshot.invoiceRaw);if(localRestoreSnapshot.invoiceRevision===null)localStorage.removeItem('koujiInvoiceCloudRevision_v1');else localStorage.setItem('koujiInvoiceCloudRevision_v1',localRestoreSnapshot.invoiceRevision);if(localRestoreSnapshot.invoiceBase===null)localStorage.removeItem('koujiInvoiceCloudBase_v1');else localStorage.setItem('koujiInvoiceCloudBase_v1',localRestoreSnapshot.invoiceBase);rollbackMessage+=' 端末内の見積・請求データも復元前の状態に戻しました。';}catch(invoiceLocalRollbackError){rollbackMessage+=' 端末内の見積・請求データを戻せませんでした：'+(invoiceLocalRollbackError.message||invoiceLocalRollbackError);}}
+  if(localRestoreChanged&&localRestoreSnapshot){try{const pdfDb=await openPdfDb();await new Promise((resolve,reject)=>{const tx=pdfDb.transaction('pdfs','readwrite'),store=tx.objectStore('pdfs');store.clear();localPdfSnapshot.forEach(record=>store.put(record));tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});db=cloneFieldData(localRestoreSnapshot.data);if(localRestoreSnapshot.raw===null)localStorage.removeItem(key);else localStorage.setItem(key,localRestoreSnapshot.raw);if(localRestoreSnapshot.revision===null)localStorage.removeItem('koujiFieldCloudRevision_v1');else localStorage.setItem('koujiFieldCloudRevision_v1',localRestoreSnapshot.revision);if(localRestoreSnapshot.base===null)localStorage.removeItem(FIELD_BASE_KEY);else localStorage.setItem(FIELD_BASE_KEY,localRestoreSnapshot.base);if(localRestoreSnapshot.restoreEpoch===null)localStorage.removeItem('koujiFieldRestoreEpoch_v1');else localStorage.setItem('koujiFieldRestoreEpoch_v1',localRestoreSnapshot.restoreEpoch);if(localRestoreSnapshot.pending===null)localStorage.removeItem(FIELD_PENDING_KEY);else localStorage.setItem(FIELD_PENDING_KEY,localRestoreSnapshot.pending);if(localRestoreSnapshot.firstSync===null)localStorage.removeItem(FIELD_FIRST_SYNC_OK_KEY);else localStorage.setItem(FIELD_FIRST_SYNC_OK_KEY,localRestoreSnapshot.firstSync);rollbackMessage+=' 端末内の復元前データも戻しました。';}catch(localRollbackError){rollbackMessage+=' 端末内データの自動復旧を確認できません：'+(localRollbackError.message||localRollbackError);}}
+  if(uploadedPdfPaths.length&&fieldRollbackOk){try{const removed=await cloud.client.storage.from('field-pdfs').remove(uploadedPdfPaths);if(removed.error)throw removed.error;rollbackMessage+=' 復元途中でアップロードした写真PDFを整理しました。';}catch(cleanupError){rollbackMessage+=' 復元途中の写真PDFファイルがクラウドに残っています（未参照）：'+(cleanupError.message||cleanupError);}}
+  status.textContent='差分復元できませんでした：'+(e.message||e)+rollbackMessage;alert('完全復元できませんでした：'+(e.message||e)+rollbackMessage+'\\n現場データの復元状況を確認してください。');}
+ finally{event.target.value='';}
+});
+function runWeeklyFieldBackup(){const shouldRun=()=>{const last=Number(localStorage.getItem(FIELD_BACKUP_LAST_KEY)||0);return !last||Date.now()-last>=7*24*60*60*1000;};if(shouldRun())setTimeout(()=>{if(shouldRun())downloadFieldBackup(true);},1800);}
+
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')checkRemoteFieldUpdates('画面復帰時');});
+const id=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,7);
+$('pWorkDate').addEventListener('change',()=>{const v=$('pWorkDate').value;if(v){const y=v.split('-')[0];if(y.length!==4||Number(y)<1||Number(y)>9999){$('pWorkDate').setCustomValidity('工事施工日の年は西暦4桁で入力してください。');$('pWorkDate').reportValidity();$('pWorkDate').value='';}else{$('pWorkDate').setCustomValidity('');}}});
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const projectName=x=>db.projects.find(p=>p.id===x)?.name||'現場未登録';
+function showPage(page){document.querySelectorAll('.page').forEach(x=>x.classList.toggle('hidden',x.id!==page));render()}
+const initialParams=new URLSearchParams(location.search);
+if(initialParams.get('diagnostics')==='1')document.getElementById('syncDiagnostics').classList.remove('hidden');
+const initialPage=initialParams.get('page')||(initialParams.has('list')?'cases':null);
+const pageToShow=initialPage==='completed'?'cases':initialPage;
+if(['register','cases','schedule','ledger','storage'].includes(pageToShow)){document.getElementById(pageToShow).classList.remove('hidden');}
+else{location.replace('./');}
+
+document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{if(b.dataset.page==='home'){location.href='./';return;}showPage(b.dataset.page)});
+$('pWorkDateUndecided').addEventListener('change',()=>{const off=$('pWorkDateUndecided').checked;$('pWorkDate').disabled=off;$('pWorkDateEnd').disabled=off;if(off){$('pWorkDate').value='';$('pWorkDateEnd').value='';}});
+$('pWorkDate').addEventListener('change',()=>{$('pWorkDateEnd').min=$('pWorkDate').value||'';});
+$('pWorkDateEnd').addEventListener('change',()=>{$('pWorkDate').max=$('pWorkDateEnd').value||'9999-12-31';});
+$('saveProject').onclick=async()=>{
+ const button=$('saveProject');if(button.disabled)return;
+ const name=$('pName').value.trim();if(!name)return alert('現場名を入力してください');
+ const address=[$('pPref').value,$('pAddress').value.trim()].filter(Boolean).join('');
+ const workDateUndecided=$('pWorkDateUndecided').checked,workDate=workDateUndecided?'':$('pWorkDate').value,workDateEnd=workDateUndecided?'':($('pWorkDateEnd').value||workDate);
+ if(!workDateUndecided&&workDateEnd&&workDate&&workDateEnd<workDate)return alert('工事終了日は開始日以降の日付を指定してください。');
+ const before=cloneFieldData(db);
+ try{
+  db.projects=Array.isArray(db.projects)?db.projects:[];db.schedules=Array.isArray(db.schedules)?db.schedules:[];
+  let record=button.dataset.pendingId?db.projects.find(x=>x.id===button.dataset.pendingId):null;
+  if(!record){const createdAt=new Date().toISOString();record={id:id(),createdAt,managementNo:nextProjectManagementNo(db.projects,createdAt)};db.projects.push(record);button.dataset.pendingId=record.id;}
+  Object.assign(record,{name,customer:$('pCustomer').value,address,postalCode:$('pZip').value.replace(/[^0-9]/g,''),phone:$('pPhone').value.trim(),assignee:$('pAssignee').value.trim(),workDate,workDateEnd,workDateUndecided,scheduleTime:$('pScheduleTime').value,scheduleContent:$('pScheduleContent').value.trim()});
+  const existingEvent=db.schedules.find(x=>x.projectId===record.id&&x.type==='工事');
+  if(workDate){if(existingEvent)Object.assign(existingEvent,{date:workDate,startDate:workDate,endDate:workDateEnd||workDate,time:record.scheduleTime,content:record.scheduleContent});else db.schedules.push({id:id(),createdAt:new Date().toISOString(),projectId:record.id,date:workDate,startDate:workDate,endDate:workDateEnd||workDate,time:record.scheduleTime,type:'工事',content:record.scheduleContent});}
+  else db.schedules=db.schedules.filter(x=>!(x.projectId===record.id&&x.type==='工事'));
+  button.disabled=true;button.textContent='保存中…';
+  await save();
+  if(localStorage.getItem(FIELD_PENDING_KEY)==='1'){
+   button.disabled=false;button.textContent='現場を登録';
+   alert('現場はこの端末に保存しましたが、クラウド同期は未完了です。通信状態を確認して、同期完了後に画面を移動してください。入力内容と現場データは保持しています。');
+   return;
+  }
+  delete button.dataset.pendingId;projectListMode='open';localStorage.setItem('koujiFieldProjectListMode_v1','open');projectPage=1;
+  $('projectSearch').value='';
+  ['pName','pCustomer','pZip','pAddress','pPhone','pAssignee','pWorkDate','pWorkDateEnd','pScheduleTime','pScheduleContent'].forEach(x=>$(x).value='');
+  $('pWorkDateUndecided').checked=false;$('pWorkDate').disabled=false;$('pWorkDateEnd').disabled=false;$('pWorkDateEnd').min='';$('pWorkDate').max='9999-12-31';$('pPref').value='';$('pZipStatus').textContent='';
+  location.replace('./');
+ }catch(e){db=before;localStorage.setItem(key,JSON.stringify(before));alert('現場を保存できませんでした。入力内容を確認して再試行してください。\n'+(e.message||e));}
+ finally{button.disabled=false;button.textContent='現場を登録';}
+};
+window.toggleCompleted=function(pid){
+ const project=db.projects.find(x=>x.id===pid);if(!project)return;
+ if(project.completed){
+  if(!confirm('この現場を未完了に戻しますか？'))return;
+  const before=cloneFieldData(db);
+  Object.assign(project,{completed:false,completedAt:null,completedDate:null});
+  save().then(()=>{
+   projectListMode='completed';localStorage.setItem('koujiFieldProjectListMode_v1','completed');projectPage=1;history.replaceState(null,'',location.pathname+'?page=cases&list=completed');render();
+   if(localStorage.getItem(FIELD_PENDING_KEY)==='1')alert('未完了に戻す変更はこの端末に保存しましたが、クラウド同期は保留中です。通信状態を確認してください。');
+  }).catch(error=>{db=before;localStorage.setItem(key,JSON.stringify(before));alert('端末に保存できなかったため、状態を変更できませんでした。\n'+(error.message||error));});
+  return;
+ }
+ let modal=document.getElementById('completeProjectModal');
+ if(!modal){
+  modal=document.createElement('div');modal.id='completeProjectModal';
+  modal.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:9999;display:flex;align-items:center;justify-content:center;padding:18px';
+  modal.innerHTML='<div style="background:#fff;border-radius:14px;padding:20px;width:min(100%,420px);box-shadow:0 8px 32px rgba(0,0,0,.25)"><h3 style="margin:0 0 10px">工事完了日を入力</h3><p id="completeProjectName" class="small" style="margin:0 0 14px"></p><label for="completeProjectDate">工事完了日 *</label><input id="completeProjectDate" type="date" required style="width:100%;padding:12px;border:1px solid #cbd4d9;border-radius:10px;font:inherit;margin:6px 0 18px"><div class="actions" style="justify-content:flex-end"><button type="button" class="secondary" id="cancelCompleteProject">キャンセル</button><button type="button" class="primary" id="confirmCompleteProject">次へ</button></div></div>';
+  document.body.appendChild(modal);
+  document.getElementById('cancelCompleteProject').onclick=()=>modal.remove();
+  modal.addEventListener('click',e=>{if(e.target===modal)modal.remove()});
+ }
+ const now=new Date(),today=new Date(now.getTime()-now.getTimezoneOffset()*60000).toISOString().slice(0,10);
+ document.getElementById('completeProjectName').textContent='対象現場：'+project.name;
+ document.getElementById('completeProjectDate').value=today;
+ document.getElementById('confirmCompleteProject').onclick=async()=>{
+  const date=document.getElementById('completeProjectDate').value;
+  if(!/^\d{4}-\d{2}-\d{2}$/.test(date)){alert('工事完了日を入力してください。');return}
+  const [y,m,d]=date.split('-').map(Number),check=new Date(y,m-1,d);
+  if(check.getFullYear()!==y||check.getMonth()!==m-1||check.getDate()!==d){alert('正しい日付を入力してください。');return}
+  if(!confirm('次の内容で工事完了にしますか？\\n\\n現場：'+project.name+'\\n工事完了日：'+date.replaceAll('-','/')+'\\n\\n確認後、この現場は「工事完了履歴」に移動します。'))return;
+  const button=document.getElementById('confirmCompleteProject');button.disabled=true;
+  const before=cloneFieldData(db);
+  try{
+   Object.assign(project,{completed:true,completedDate:date,completedAt:new Date(y,m-1,d,12,0,0).toISOString()});
+   await save();
+   const syncPending=localStorage.getItem(FIELD_PENDING_KEY)==='1';
+   projectListMode='open';localStorage.setItem('koujiFieldProjectListMode_v1','open');projectPage=1;history.replaceState(null,'',location.pathname+'?page=cases&list=open');modal.remove();render();
+   if(syncPending)alert('工事完了の変更はこの端末に保存しましたが、クラウド同期は保留中です。通信状態を確認してください。別端末への反映は同期完了後です。');
+  }catch(error){
+   db=before;localStorage.setItem(key,JSON.stringify(before));button.disabled=false;
+   alert('端末に保存できなかったため、工事完了に変更できませんでした。\\n'+(error.message||error));
+  }
+ };
+};
+let projectPage=1;
+const fieldPageParams=new URLSearchParams(location.search);
+let projectListMode=(fieldPageParams.get('list')==='completed'||fieldPageParams.get('page')==='completed'||(!fieldPageParams.has('list')&&!fieldPageParams.has('page')&&localStorage.getItem('koujiFieldProjectListMode_v1')==='completed'))?'completed':'open';
+const PROJECTS_PER_PAGE=20;
+window.openProjectEstimate=function(projectId){
+ const project=(db.projects||[]).find(x=>String(x.id)===String(projectId));
+ if(!project){alert('現場情報が見つかりません。現場一覧を更新してください。');return;}
+ try{
+  const payload={mode:'create',projectId:String(project.id),projectListMode:projectListMode==='completed'?'completed':'open',projectName:String(project.name||''),customerName:String(project.customer||''),address:String(project.address||''),phone:String(project.phone||'')};
+  const serialized=JSON.stringify(payload);sessionStorage.setItem('koujiEstimatePrefill_v1',serialized);
+  if(sessionStorage.getItem('koujiEstimatePrefill_v1')!==serialized)throw Error('見積情報の受け渡しを確認できません');
+  location.href='./invoice.html';
+ }catch(error){alert('見積作成画面へ情報を渡せませんでした：'+(error.message||error));}
+};
+window.openProjectEstimates=function(projectId){
+ const project=(db.projects||[]).find(x=>String(x.id)===String(projectId));
+ if(!project){alert('現場情報が見つかりません。現場一覧を更新してください。');return;}
+ try{
+  const payload={mode:'view',projectId:String(project.id),projectName:String(project.name||'')};
+  const serialized=JSON.stringify(payload);sessionStorage.setItem('koujiEstimatePrefill_v1',serialized);
+  if(sessionStorage.getItem('koujiEstimatePrefill_v1')!==serialized)throw Error('見積履歴の受け渡しを確認できません');
+  location.href='./invoice.html';
+ }catch(error){alert('見積履歴を開けませんでした：'+(error.message||error));}
+};
+let projectEstimateIds=new Set();
+async function loadProjectEstimateLinks(){
+ projectEstimateIds=new Set();
+ try{
+  const cloud=await window.KoujiCloudReady;
+  if(!cloud?.ready)throw Error('共有ログインを確認できません');
+  const {data,error}=await cloud.client.from('shared_documents').select('payload').eq('document_key','invoice_data').maybeSingle();
+  if(error)throw error;
+  const jobs=Array.isArray(data?.payload?.jobs)?data.payload.jobs:[];
+  for(const job of jobs){if(job?.projectId!==undefined&&job?.projectId!==null&&String(job.projectId))projectEstimateIds.add(String(job.projectId));}
+ }catch(error){console.warn('現場別見積書の有無を確認できません',error);}
+}
+function renderProjects(){
+ const q=$('projectSearch').value.trim().toLowerCase();
+ const showCompleted=projectListMode==='completed';
+ const sorted=(Array.isArray(db.projects)?db.projects:[]).filter(p=>p&&typeof p==='object'&&Boolean(p.completed)===showCompleted).sort((a,b)=>{
+  const ad=showCompleted?(a.completedDate||a.completedAt||a.createdAt):(a.createdAt);
+  const bd=showCompleted?(b.completedDate||b.completedAt||b.createdAt):(b.createdAt);
+  return (bd||'').localeCompare(ad||'');
+ });
+ const qDigits=q.replace(/\D/g,'');const filtered=q?sorted.filter(p=>[p.managementNo,p.name,p.customer,p.address,p.assignee].some(x=>(x||'').toString().toLowerCase().includes(q))||(qDigits.length>0&&String(p.phone||'').replace(/\D/g,'').includes(qDigits))):sorted;
+ const total=filtered.length;
+ const pageCount=Math.max(1,Math.ceil(total/PROJECTS_PER_PAGE));
+ if(projectPage>pageCount)projectPage=pageCount;
+ if(projectPage<1)projectPage=1;
+ const from=(projectPage-1)*PROJECTS_PER_PAGE;
+ const pageItems=filtered.slice(from,from+PROJECTS_PER_PAGE);
+ $('projectList').innerHTML=pageItems.length?pageItems.map(p=>{
+  const completion=p.completedDate|| (p.completedAt?new Date(p.completedAt).toLocaleDateString('sv-SE'):'');
+  return `<div class="item project-card"><div class="project-card-main"><div class="project-card-heading"><strong>${esc(p.name)}</strong><span class="pill">ID：${esc(p.managementNo||'番号未設定')}</span></div><div class="sub">${esc(p.customer)}　${esc(p.address)}<br>現場担当者：${esc(p.assignee||'未設定')}<br>登録：${new Date(p.createdAt).toLocaleDateString('ja-JP')}${showCompleted&&completion?'<br>工事完了日：'+esc(completion.replaceAll('-','/')):''}</div></div><div class="project-card-date"><div class="construction-date-badge"><span class="construction-date-label">工事日</span><strong>${esc(p.workDate?(p.workDate.replaceAll('-','/')+(p.workDateEnd&&p.workDateEnd!==p.workDate?' ～ '+p.workDateEnd.replaceAll('-','/') :'')):'未定')}</strong></div></div><div class="project-card-actions-row"><div class="project-card-left-actions"><button class="secondary" onclick="openLedger('${p.id}')">工事台帳確認</button><button class="secondary" type="button" onclick="openProjectEstimate('${p.id}')">見積作成</button>${projectEstimateIds.has(String(p.id))?'<button class="secondary" type="button" onclick="openProjectEstimates(\''+esc(p.id)+'\')">見積書表示</button>':''}</div><div class="project-card-status-actions"><button class="complete-action" onclick="toggleCompleted('${p.id}')">${showCompleted?'未完了に戻す':'工事完了にする'}</button><button class="danger" onclick="deleteProject('${p.id}')">現場を削除</button></div></div></div>`;
+ }).join(''):`<div class="empty">${showCompleted?'完了した現場はありません。':'未完了の現場はありません。'}</div>`;
+ const end=Math.min(from+PROJECTS_PER_PAGE,total);
+ $('projectPagination').innerHTML=total?`<span class="small" style="align-self:center">${from+1}～${end}件 / 全${total}件　（${projectPage}/${pageCount}ページ）</span><button class="secondary" ${projectPage===1?'disabled':''} onclick="changeProjectPage(-1)">前へ</button><button class="secondary" ${projectPage===pageCount?'disabled':''} onclick="changeProjectPage(1)">次へ</button>`:'';
+}
+window.deleteProject=async function(projectId){
+ const project=db.projects.find(p=>p.id===projectId);if(!project)return;
+ if(!fieldCloudReady){alert('クラウド同期状態を確認できないため、現場の削除を停止しました。データは変更していません。');return;}
+ const related={visits:(db.visits||[]).filter(x=>x.projectId===projectId).length,dimensions:(db.dimensions||[]).filter(x=>x.projectId===projectId).length,schedules:(db.schedules||[]).filter(x=>x.projectId===projectId).length,pdfs:(db.pdfs||[]).filter(x=>x.projectId===projectId)};
+ const label='「'+(project.managementNo||'番号未設定')+' '+(project.name||'名称未設定')+'」';
+ if(!confirm(label+'を削除しますか？\\n\\nこの現場に登録された訪問履歴・寸法記録・工事予定・写真PDFも削除対象になります。\\n次の画面でもう一度確認します。'))return;
+ const details='訪問履歴 '+related.visits+'件／寸法記録 '+related.dimensions+'件／工事予定 '+related.schedules+'件／写真PDF '+related.pdfs+'件';
+ if(!confirm('【最終確認】\\n'+label+'を完全に削除します。\\n'+details+'\\n\\n削除後は元に戻せません。本当に削除しますか？'))return;
+ const button=[...document.querySelectorAll('#projectList button')].find(b=>b.getAttribute('onclick')=== "deleteProject('"+projectId+"')");
+ if(button){button.disabled=true;button.textContent='削除中…';}
+ try{
+  const before=cloneFieldData(db);
+  const pdfs=(db.pdfs||[]).filter(x=>x.projectId===projectId);
+  const paths=pdfs.map(x=>x.storagePath).filter(Boolean);
+  // 先に現場と関連PDFの管理情報を削除し、クラウドへの反映を確認する。
+  // 同期が保留中なら、写真PDFの実ファイルには触れずに保持する。
+  db.projects=db.projects.filter(x=>x.id!==projectId);
+  for(const keyName of ['visits','dimensions','schedules','pdfs'])db[keyName]=(db[keyName]||[]).filter(x=>x.projectId!==projectId);
+  await save();
+  for(let attempt=0;attempt<6&&localStorage.getItem(FIELD_PENDING_KEY)==='1';attempt++){
+   await syncFieldCloud('現場削除の管理情報を先に同期');
+   if(localStorage.getItem(FIELD_PENDING_KEY)==='1')await new Promise(resolve=>setTimeout(resolve,700));
+  }
+  projectPage=1;render();
+  if(localStorage.getItem(FIELD_PENDING_KEY)==='1'){
+   alert('現場と関連情報はこの端末から削除しましたが、クラウド同期は保留中です。写真PDFの実ファイルは削除せず保持しています。通信状態を確認し、同期完了後に別端末でも確認してください。');
+   return;
+  }
+  let cleanupWarning='';
+  if(paths.length){
+   const cloud=window.KoujiCloud;
+   if(!cloud?.ready)cleanupWarning='クラウド写真PDFの実ファイルは未削除です（ログイン状態を確認してください）。';
+   else{
+    const {error}=await cloud.client.storage.from('field-pdfs').remove(paths);
+    if(error)cleanupWarning='クラウド写真PDFの一部を削除できませんでした：'+(error.message||String(error));
+   }
+  }
+  try{
+   const d=await openPdfDb();
+   await new Promise((resolve,reject)=>{const tx=d.transaction('pdfs','readwrite');const store=tx.objectStore('pdfs');pdfs.forEach(x=>store.delete(x.id));tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error||Error('端末内PDFの削除に失敗'));tx.onabort=()=>reject(tx.error||Error('端末内PDFの削除が中断'));});
+  }catch(e){cleanupWarning+=(cleanupWarning?'\n':'')+'端末内PDFの整理が未完了です：'+(e.message||String(e));}
+  if(cleanupWarning)alert('現場と関連データのクラウド同期は完了しました。ただしPDF実ファイルの整理に一部未完了があります。\n'+cleanupWarning);
+  else alert('現場と関連データを削除し、クラウドへの同期を完了しました。');
+ }catch(e){
+  if(localStorage.getItem(FIELD_PENDING_KEY)!=='1'){
+   db=before;
+   try{localStorage.setItem(key,JSON.stringify(before));render();}catch(restoreError){console.error('Delete rollback failed',restoreError);}
+  }
+  if(button){button.disabled=false;button.textContent='現場を削除';}
+  alert(localStorage.getItem(FIELD_PENDING_KEY)==='1'?'現場削除は端末に保存されていますが、クラウド同期は保留中です。写真PDFの実ファイルは保持しています。':'現場を削除できませんでした。保存前のデータに戻しました。\\n'+(e.message||e));
+ }
+};
+window.changeProjectPage=function(delta){projectPage+=delta;renderProjects();window.scrollTo({top:0,behavior:'smooth'});};
+function loadProjectMemo(projectId){
+ const project=db.projects.find(x=>x.id===projectId);
+ const legacy=(db.dimensions||[]).find(x=>x.projectId===projectId&&x.memoOnly===true);
+ const scheduled=(db.schedules||[]).find(x=>x.projectId===projectId&&x.type==='工事');
+ const mainText=project?.scheduleContent??scheduled?.content??'';
+ const oldMemo=project?.plannedMemo??legacy?.memo??'';
+ $('ledgerScheduleContent').value=[mainText,oldMemo].filter(Boolean).filter((v,i,a)=>a.indexOf(v)===i).join(mainText&&oldMemo&&mainText.includes(oldMemo)?'':'\n\n');
+ $('ledgerWorkDate').value=project?.workDate||'';
+ $('ledgerWorkDateEnd').value=project?.workDateEnd||project?.workDate||'';
+ $('ledgerWorkDateUndecided').checked=Boolean(project?.workDateUndecided);
+ $('ledgerWorkDate').disabled=$('ledgerWorkDateUndecided').checked;$('ledgerWorkDateEnd').disabled=$('ledgerWorkDateUndecided').checked;
+ $('ledgerScheduleTime').value=project?.scheduleTime||scheduled?.time||'';
+ $('ledgerWorkDateStatus').textContent='変更すると自動保存されます。';
+ $('scheduleContentSaveStatus').textContent='入力すると自動保存されます。';
+}
+window.openLedger=function(projectId){
+ $('dProject').value=projectId;
+ loadProjectMemo(projectId);
+ showPage('ledger');
+};
+$('projectSearch').oninput=()=>{projectPage=1;renderProjects()};
+function renderSelectedProject(){
+ const p=db.projects.find(x=>x.id===$('dProject').value);
+ const box=$('selectedProjectInfo');
+ $('ledgerProjectHeading').textContent=p?'対象現場：'+p.name:'';
+ if(!p){box.className='item empty';box.textContent='現場を選択すると、現場情報がここに表示されます。';return;}
+ box.className='item';
+ $('ledgerCustomer').value=p.customer||'';
+ $('ledgerAddress').value=p.address||'';
+ $('ledgerPhone').value=p.phone||'';
+ $('ledgerAssignee').value=p.assignee||'';
+ $('ledgerProjectDetailsStatus').textContent='入力すると自動保存されます。';
+ box.innerHTML=`<strong>${esc(p.name)}</strong><div class="sub">現場ID：${esc(p.managementNo||'番号未設定')}<br>顧客名：${esc(p.customer||'未登録')}<br>住所：${esc(p.address||'未登録')}<br>顧客電話番号：${esc(p.phone||'未登録')}<br>現場担当者：${esc(p.assignee||'未設定')}<br>工事日：${esc(p.workDate?(p.workDate.replaceAll('-','/')+(p.workDateEnd&&p.workDateEnd!==p.workDate?' ～ '+p.workDateEnd.replaceAll('-','/') :'')):'未定')}<br>予定内容：${esc(p.scheduleContent||'未入力')}<br>登録日：${new Date(p.createdAt).toLocaleDateString('ja-JP')}</div>`;
+}
+$('dProject').onchange=()=>{renderSelectedProject();renderDimensions();renderProjectPdfs();loadProjectMemo($('dProject').value);$('pdfSaveStatus').textContent=''};
+let ledgerProjectDetailsBusy=false,ledgerProjectDetailsQueued=false,ledgerProjectDetailsTimer=null,ledgerProjectDetailsEditVersion=0;
+async function saveLedgerProjectDetails(){
+ const status=$('ledgerProjectDetailsStatus');
+ const projectId=$('dProject').value,project=db.projects.find(x=>x.id===projectId);
+ if(!project){status.textContent='対象現場が選択されていません。';return;}
+ if(ledgerProjectDetailsBusy){ledgerProjectDetailsQueued=true;return;}
+ ledgerProjectDetailsBusy=true;status.textContent='保存中…';
+ const editVersionAtSave=ledgerProjectDetailsEditVersion;
+ try{
+  project.customer=$('ledgerCustomer').value.trim();
+  project.address=$('ledgerAddress').value.trim();
+  project.phone=$('ledgerPhone').value.trim();
+  project.assignee=$('ledgerAssignee').value.trim();
+  await save();
+  if(editVersionAtSave===ledgerProjectDetailsEditVersion)renderSelectedProject();
+  renderProjects();
+  status.textContent=localStorage.getItem(FIELD_PENDING_KEY)==='1'
+   ?'端末に保存しました。クラウド同期は保留中です。'
+   :'自動保存しました。クラウド同期済み。';
+ }catch(error){
+  status.textContent='保存できませんでした。入力内容は端末に残っています。通信状態を確認してください。';
+  console.error('Ledger project details auto-save failed',error);
+ }finally{
+  ledgerProjectDetailsBusy=false;
+  if(ledgerProjectDetailsQueued){ledgerProjectDetailsQueued=false;queueLedgerProjectDetailsSave(100);}
+ }
+}
+function queueLedgerProjectDetailsSave(delay=600){
+ ledgerProjectDetailsEditVersion++;
+ clearTimeout(ledgerProjectDetailsTimer);
+ $('ledgerProjectDetailsStatus').textContent='未保存の変更があります…';
+ ledgerProjectDetailsTimer=setTimeout(saveLedgerProjectDetails,delay);
+}
+['ledgerCustomer','ledgerAddress','ledgerPhone','ledgerAssignee'].forEach(id=>{
+ $(id).addEventListener('input',()=>queueLedgerProjectDetailsSave());
+ $(id).addEventListener('change',()=>queueLedgerProjectDetailsSave(100));
+});
+
+function fillProjectSelects(){const id='dProject',old=$(id).value;$(id).innerHTML='<option value="">現場を選択</option>'+db.projects.map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');$(id).value=old}
+let memoSaveTimer=null,memoSaveBusy=false;
+async function saveLedgerField(){
+ const projectId=$('dProject').value,project=db.projects.find(x=>x.id===projectId),status=$('scheduleContentSaveStatus');
+ if(!projectId||!project){status.textContent='現場が選択されていないため保存できません。';return;}
+ if(memoSaveBusy){status.textContent='保存処理中です。';return;}
+ memoSaveBusy=true;status.textContent='保存中…';
+ try{
+  const content=$('ledgerScheduleContent').value;project.scheduleContent=content;delete project.plannedMemo;
+  const event=(db.schedules||[]).find(x=>x.projectId===projectId&&x.type==='工事');if(event)event.content=content;
+  db.dimensions=(db.dimensions||[]).filter(x=>!(x.projectId===projectId&&x.memoOnly===true));
+  await save();status.textContent=localStorage.getItem(FIELD_PENDING_KEY)==='1'?'端末に保存しました。クラウド同期は保留中です。':'自動保存しました。クラウド同期済み。';
+ }catch(e){status.textContent='保存できませんでした。通信状態を確認して、もう一度欄から移動してください。';}
+ finally{memoSaveBusy=false;}
+}
+let ledgerDateSaveTimer=null,ledgerDateSaveBusy=false;
+async function saveLedgerScheduleDate(){
+ const projectId=$('dProject').value,project=db.projects.find(x=>x.id===projectId),status=$('ledgerWorkDateStatus');
+ if(!project)return;
+ if(ledgerDateSaveBusy){status.textContent='保存処理中です。';return;}
+ ledgerDateSaveBusy=true;status.textContent='保存中…';
+ try{
+  const undecided=$('ledgerWorkDateUndecided').checked;
+  const date=undecided?'':$('ledgerWorkDate').value;
+  const dateEnd=undecided?'':($('ledgerWorkDateEnd').value||date);
+  if(date&&dateEnd&&dateEnd<date)throw Error('工事終了日は開始日以降の日付を指定してください。');
+  const time=$('ledgerScheduleTime').value;
+  Object.assign(project,{workDate:date,workDateEnd:dateEnd,workDateUndecided:undecided,scheduleTime:time});
+  db.schedules=db.schedules||[];
+  let event=db.schedules.find(x=>x.projectId===projectId&&x.type==='工事');
+  if(date){
+   if(event)Object.assign(event,{date,startDate:date,endDate:dateEnd||date,time,content:project.scheduleContent||''});
+   else db.schedules.push({id:id(),createdAt:new Date().toISOString(),projectId,date,startDate:date,endDate:dateEnd||date,time,type:'工事',content:project.scheduleContent||''});
+  }else db.schedules=db.schedules.filter(x=>!(x.projectId===projectId&&x.type==='工事'));
+  await save();
+  renderSelectedProject();
+  status.textContent=localStorage.getItem(FIELD_PENDING_KEY)==='1'?'端末に保存しました。クラウド同期は保留中です。':'工事日・開始時刻を保存しました。クラウド同期済み。';
+ }catch(e){status.textContent='保存できませんでした。通信状態を確認してください。';}
+ finally{ledgerDateSaveBusy=false;}
+}
+function queueLedgerScheduleDateSave(){clearTimeout(ledgerDateSaveTimer);ledgerDateSaveTimer=setTimeout(saveLedgerScheduleDate,250);}
+$('ledgerWorkDateUndecided').addEventListener('change',()=>{const off=$('ledgerWorkDateUndecided').checked;$('ledgerWorkDate').disabled=off;$('ledgerWorkDateEnd').disabled=off;if(off){$('ledgerWorkDate').value='';$('ledgerWorkDateEnd').value='';}queueLedgerScheduleDateSave();});
+$('ledgerWorkDate').addEventListener('change',()=>{$('ledgerWorkDateEnd').min=$('ledgerWorkDate').value||'';queueLedgerScheduleDateSave();});
+$('ledgerWorkDateEnd').addEventListener('change',()=>{$('ledgerWorkDate').max=$('ledgerWorkDateEnd').value||'9999-12-31';queueLedgerScheduleDateSave();});
+$('ledgerScheduleTime').addEventListener('change',queueLedgerScheduleDateSave);
+$('ledgerScheduleContent').addEventListener('input',()=>{$('scheduleContentSaveStatus').textContent='未保存の変更があります。入力後、欄から移動してください。';});
+$('ledgerScheduleContent').addEventListener('blur',()=>{clearTimeout(memoSaveTimer);memoSaveTimer=setTimeout(saveLedgerField,250);});
+function renderDimensions(){let selected=$('dProject').value;let a=[...db.dimensions].filter(d=>!selected||d.projectId===selected).sort((x,y)=>(y.date||'').localeCompare(x.date||''));$('dimensionList').innerHTML=a.length?a.map(d=>`<div class="item"><strong>${esc(projectName(d.projectId))}</strong><div class="sub">${esc(d.date)}　${esc(d.label)}：${esc(d.value)} ${esc(d.unit)}<br>${esc(d.memo)}</div></div>`).join(''):'<div class="empty">寸法記録はまだありません。</div>'}
+let calendarMonth=new Date();calendarMonth=new Date(calendarMonth.getFullYear(),calendarMonth.getMonth(),1);
+let selectedCalendarDate=new Date().toISOString().slice(0,10);
+const pad2=n=>String(n).padStart(2,'0');
+const dateKey=d=>d.getFullYear()+'-'+pad2(d.getMonth()+1)+'-'+pad2(d.getDate());
+function scheduleTypeClass(type){if(type==='工事')return 'type-work';if(type==='現地調査')return 'type-survey';if(type==='修理')return 'type-repair';if(type==='再訪問')return 'type-revisit';return 'type-other';}
+function renderCalendar(){
+ const year=calendarMonth.getFullYear(),month=calendarMonth.getMonth();
+ $('calendarMonth').textContent=year+'年'+(month+1)+'月';
+ const first=new Date(year,month,1),offset=(first.getDay()+6)%7;
+ const start=new Date(year,month,1-offset);
+ const weekdays=['月','火','水','木','金','土','日'];
+ let html=weekdays.map(x=>'<div class="calendar-weekday">'+x+'</div>').join('');
+ for(let i=0;i<42;i++){
+  const d=new Date(start.getFullYear(),start.getMonth(),start.getDate()+i),keyDate=dateKey(d);
+  const dayEvents=db.schedules.filter(x=>{const from=x.startDate||x.date,to=x.endDate||x.date;return from&&keyDate>=from&&keyDate<=to;}).sort((a,b)=>(a.time||'').localeCompare(b.time||''));
+  const count=dayEvents.length;
+  const classes=['calendar-day'];
+  if(d.getMonth()!==month)classes.push('other');
+  if(keyDate===dateKey(new Date()))classes.push('today');
+  if(keyDate===selectedCalendarDate)classes.push('selected');
+  if(count)classes.push('has-events');
+  const chips=dayEvents.slice(0,3).map(ev=>'<span class="calendar-event-chip '+scheduleTypeClass(ev.type)+'"><strong>'+esc(ev.time||'時刻未定')+'</strong> '+esc(projectName(ev.projectId))+(ev.content?'｜'+esc(ev.content):'')+'</span>').join('');
+  const more=count>3?'<span class="calendar-more">＋'+(count-3)+'件</span>':'';
+  html+='<button type="button" class="'+classes.join(' ')+'" data-calendar-date="'+keyDate+'"><span class="daynum">'+d.getDate()+'</span>'+chips+more+'</button>';
+ }
+ $('calendarGrid').innerHTML=html;
+ $('calendarGrid').querySelectorAll('[data-calendar-date]').forEach(b=>b.onclick=()=>{selectedCalendarDate=b.dataset.calendarDate;const d=new Date(selectedCalendarDate+'T00:00:00');if(d.getMonth()!==calendarMonth.getMonth()||d.getFullYear()!==calendarMonth.getFullYear())calendarMonth=new Date(d.getFullYear(),d.getMonth(),1);renderCalendar();renderSelectedDay();});
+}
+function renderSelectedDay(){
+ const d=new Date(selectedCalendarDate+'T00:00:00');
+ $('selectedDateHeading').textContent=d.getFullYear()+'年'+(d.getMonth()+1)+'月'+d.getDate()+'日（'+['日','月','火','水','木','金','土'][d.getDay()]+'）の予定';
+ const a=db.schedules.filter(x=>{const from=x.startDate||x.date,to=x.endDate||x.date;return from&&selectedCalendarDate>=from&&selectedCalendarDate<=to;}).sort((x,y)=>(x.time||'').localeCompare(y.time||''));
+ $('selectedDayEvents').innerHTML=a.length?a.map(x=>'<div class="item selected-day-event"><div class="itemtop"><strong>'+esc(x.time||'時刻未設定')+'　'+esc(projectName(x.projectId))+'</strong><span class="event-type '+scheduleTypeClass(x.type)+'">'+esc(x.type)+'</span></div><div class="sub">'+esc(x.content||'内容未入力')+'</div><div class="selected-day-event-actions"><button type="button" class="secondary" data-open-ledger="'+esc(x.projectId)+'">現場を確認</button></div></div>').join(''):'<div class="empty">この日の予定はありません。</div>';
+ $('selectedDayEvents').querySelectorAll('[data-open-ledger]').forEach(button=>button.addEventListener('click',()=>openLedger(button.dataset.openLedger)));
+}
+$('prevMonth').onclick=()=>{calendarMonth=new Date(calendarMonth.getFullYear(),calendarMonth.getMonth()-1,1);renderCalendar()};
+$('nextMonth').onclick=()=>{calendarMonth=new Date(calendarMonth.getFullYear(),calendarMonth.getMonth()+1,1);renderCalendar()};
+
+function renderUndecidedProjects(){
+ const box=$('undecidedProjectsPanel');if(!box)return;
+ const items=(db.projects||[]).filter(p=>!p.completed&&!p.workDate).sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''));
+ box.innerHTML='<div class="undecided-projects-title">⚠ 工事日未定・日付未登録の現場 <span class="undecided-projects-count">'+items.length+'</span></div>'+
+ (items.length?items.map(p=>'<div class="undecided-project-card"><div class="undecided-project-main"><div class="undecided-project-name">'+esc(p.name||'現場名未登録')+'　<span class="small">'+esc(p.managementNo||'ID未設定')+'</span></div><div class="undecided-project-meta">'+esc(p.customer||'顧客名未登録')+'　'+esc(p.address||'住所未登録')+'<br>担当者：'+esc(p.assignee||'未設定')+'</div><span class="undecided-project-status">'+(p.workDateUndecided?'工事日未定':'工事日未登録・要確認')+'</span></div><button type="button" class="secondary" onclick="openLedger(\''+p.id+'\')">現場を確認</button></div>').join(''):'<div class="undecided-project-empty">工事日が未定の現場はありません。</div>');
+}
+function renderSchedules(){renderUndecidedProjects();renderCalendar();renderSelectedDay()}
+function getFieldRecoveryCandidates(){
+ const keys=['koujiFieldData_preCloud_v1',...Array.from({length:localStorage.length},(_,i)=>localStorage.key(i)).filter(k=>k&&k.startsWith('koujiFieldData_revisionConflict_'))];
+ const sources=[];
+ for(const backupKey of [...new Set(keys)]){
+  try{const value=localStorage.getItem(backupKey);if(!value)continue;const data=JSON.parse(value);if(data&&Array.isArray(data.projects))sources.push({key:backupKey,data});}catch(e){console.warn('Invalid field backup',backupKey,e);}
+ }
+ return sources;
+}
+async function showFieldRecoveryIfNeeded(){
+ const sources=getFieldRecoveryCandidates();
+ const existing=new Set((db.projects||[]).map(p=>p&&p.id).filter(Boolean));
+ const missing=[];
+ for(const source of sources)for(const p of source.data.projects||[])if(p&&p.id&&!existing.has(p.id)){existing.add(p.id);missing.push(p);}
+ if(!missing.length)return;
+ let box=document.getElementById('fieldRecoveryPanel');
+ if(!box){box=document.createElement('section');box.id='fieldRecoveryPanel';box.className='panel';const main=document.querySelector('main');main.insertBefore(box,main.firstChild);}
+ box.innerHTML='<h2>退避データから現場を復元できます</h2><p>クラウドにない現場データが、端末のバックアップに'+missing.length+'件見つかりました。</p><p class="small">既存のクラウドデータは削除・上書きせず、不足しているデータだけを追加します。</p><button type="button" class="primary" id="recoverFieldDataButton">不足データを確認して復元</button>';
+ document.getElementById('recoverFieldDataButton').onclick=async()=>{
+  const summary=['projects','visits','dimensions','schedules','pdfs'].map(k=>k+': '+sources.reduce((n,x)=>n+(Array.isArray(x.data[k])?x.data[k].length:0),0)+'件').join('\\n');
+  if(!confirm('退避データをクラウドと照合します。既存のクラウドデータは残し、不足分のみ追加します。\\n\\n'+summary+'\\n\\n復元を続けますか？'))return;
+  const button=document.getElementById('recoverFieldDataButton');button.disabled=true;
+  try{
+   const cloud=await window.KoujiCloudReady;if(!cloud?.ready)throw Error('クラウド認証を確認できません');
+   let done=false,lastError=null;
+   for(let attempt=0;attempt<10;attempt++){
+    const latest=await cloud.client.from('shared_documents').select('document_key,revision,payload').eq('document_key','field_data').maybeSingle();
+    if(latest.error)throw latest.error;if(!latest.data)throw Error('クラウドデータが見つかりません');
+    const remote=latest.data.payload;if(!remote||!Array.isArray(remote.projects))throw Error('クラウドデータの形式が不正です');
+    const merged={...remote};
+    for(const k of ['projects','visits','dimensions','schedules','pdfs']){
+     const current=Array.isArray(remote[k])?remote[k]:[];
+     const seen=new Set(current.map(x=>x&&x.id).filter(Boolean));
+     merged[k]=current.slice();
+     for(const source of sources)for(const item of (Array.isArray(source.data[k])?source.data[k]:[]))if(item&&item.id&&!seen.has(item.id)){seen.add(item.id);merged[k].push(item);}
+    }
+    const {data:result,error}=await cloud.client.rpc('save_shared_document',{p_document_key:'field_data',p_payload:merged,p_expected_revision:Number(latest.data.revision)});
+    if(!error){
+     const row=Array.isArray(result)?result[0]:result;if(!row?.revision)throw Error('復元の保存結果を確認できません');
+     db=merged;fieldCloudRevision=Number(row.revision);fieldCloudBaseData=cloneFieldData(db);localStorage.setItem(key,JSON.stringify(db));localStorage.setItem('koujiFieldCloudRevision_v1',String(fieldCloudRevision));fieldCloudReady=true;done=true;break;
+    }
+    lastError=error;if(!String(error.message||error).includes('revision_conflict'))throw error;
+    await new Promise(resolve=>setTimeout(resolve,Math.min(300*Math.pow(2,attempt),3000)));
+   }
+   if(!done)throw lastError||Error('クラウド更新が続いています。時間をおいて再試行してください');
+   box.remove();projectPage=1;render();alert('退避データの復元が完了しました。未完了現場・工事完了履歴を確認してください。');
+  }catch(e){button.disabled=false;alert('復元できませんでした。データは変更していません。\\n'+(e.message||e));}
+ };
+}
+const STORAGE_BUCKET_NAME='field-pdfs';
+const STORAGE_FREE_LIMIT_BYTES=1024*1024*1024;
+let storageUsageBusy=false;
+function setStorageUsageError(message){
+ $('storageUsageStatus').textContent=message;
+ $('storageUsageText').textContent='確認できません';
+ $('storageUsagePercent').textContent='--';
+ $('storageFileCount').textContent='--';
+ $('storageWarning').classList.add('hidden');
+}
+async function getStorageBucketUsage(client){
+ let totalBytes=0,fileCount=0;
+ async function walk(prefix){
+  let offset=0;
+  while(true){
+   const {data,error}=await client.storage.from(STORAGE_BUCKET_NAME).list(prefix,{limit:1000,offset,sortBy:{column:'name',order:'asc'}});
+   if(error)throw error;
+   const entries=Array.isArray(data)?data:[];
+   for(const entry of entries){
+    if(entry.id===null){
+     const child=prefix?prefix+'/'+entry.name:entry.name;
+     await walk(child);
+    }else{
+     const size=Number(entry.metadata?.size??entry.metadata?.contentLength??0);
+     if(Number.isFinite(size)&&size>=0)totalBytes+=size;
+     fileCount++;
+    }
+   }
+   if(entries.length<1000)break;
+   offset+=entries.length;
+  }
+ }
+ await walk('');
+ return {totalBytes,fileCount};
+}
+async function renderStorageUsage(){
+ if(storageUsageBusy)return;
+ storageUsageBusy=true;
+ const button=$('refreshStorageUsage');if(button){button.disabled=true;button.textContent='確認中…';}
+ $('storageUsageStatus').textContent='クラウド内のPDFを集計しています…';
+ $('storageWarning').classList.add('hidden');
+ try{
+  const cloud=await window.KoujiCloudReady;
+  if(!cloud?.ready)throw Error('共有設定でログインしてから確認してください。');
+  const usage=await getStorageBucketUsage(cloud.client);
+  const pct=usage.totalBytes/STORAGE_FREE_LIMIT_BYTES*100;
+  const bar=$('storageUsageBar');bar.style.width=Math.min(100,pct)+'%';bar.classList.toggle('warn',pct>=80&&pct<90);bar.classList.toggle('danger',pct>=90);
+  $('storageUsageText').textContent=fmtBytes(usage.totalBytes)+' / 1GB';
+  $('storageUsagePercent').textContent=pct.toFixed(1)+'% 使用';
+  $('storageFileCount').textContent=usage.fileCount+'件';
+  $('storageUsageStatus').textContent='写真PDFのクラウド使用量';
+  $('storageCheckedAt').textContent='最終確認：'+new Date().toLocaleString('ja-JP');
+  if(pct>=90){$('storageWarning').textContent='容量が90%を超えています。新しいPDFを保存できなくなる前に、バックアップ後に不要なPDFを整理するか、プラン変更を検討してください。';$('storageWarning').classList.remove('hidden');$('storageWarning').classList.add('danger');}
+  else if(pct>=80){$('storageWarning').textContent='容量が80%を超えています。早めにバックアップと保存容量の整理を行ってください。';$('storageWarning').classList.remove('hidden');$('storageWarning').classList.remove('danger');}
+  else{$('storageWarning').textContent='保存容量にはまだ余裕があります。';$('storageWarning').classList.remove('hidden');$('storageWarning').classList.remove('danger');}
+ }catch(error){setStorageUsageError('容量を取得できません：'+(error.message||error));}
+ finally{storageUsageBusy=false;if(button){button.disabled=false;button.textContent='容量を再確認';}}
+}
+$('refreshStorageUsage')?.addEventListener('click',renderStorageUsage);
+const DATABASE_FREE_LIMIT_BYTES=500*1024*1024;
+async function renderAnnualCapacity(currentBytes){
+ const status=$('annualCapacityStatus');
+ status.textContent='登録履歴から最大現場の容量を集計しています…';
+ try{
+  const cloud=await window.KoujiCloudReady;
+  if(!cloud?.ready)throw Error('チームアカウントでログインしてください。');
+  const {data,error}=await cloud.client.rpc('get_largest_project_payload_bytes');
+  if(error)throw error;
+  const maxBytes=Number(data);
+  if(!Number.isFinite(maxBytes)||maxBytes<0)throw Error('最大現場の容量を正しく取得できませんでした。');
+  const annualBytes=maxBytes*365;
+  const projected=currentBytes+annualBytes;
+  const projectedPct=projected/DATABASE_FREE_LIMIT_BYTES*100;
+  $('largestProjectBytes').textContent=fmtBytes(maxBytes);
+  $('annualProjectBytes').textContent=fmtBytes(annualBytes);
+  status.textContent='最大現場を毎日1件、365件追加した場合の推定使用量：'+fmtBytes(projected)+' / 500MB（'+projectedPct.toFixed(1)+'%）';
+  status.classList.toggle('storage-warning',projectedPct>=80);
+  if(projectedPct>=90){status.classList.add('danger');}
+  else status.classList.remove('danger');
+  $('annualCapacityCheckedAt').textContent='試算確認：'+new Date().toLocaleString('ja-JP');
+ }catch(error){
+  $('largestProjectBytes').textContent='確認できません';
+  $('annualProjectBytes').textContent='--';
+  status.textContent='年間保存見込みを取得できません：'+(error.message||error)+'。年間容量診断用SQLの実行が必要です。';
+  status.classList.add('storage-warning');
+ }
+}
+
+let databaseUsageBusy=false;
+function setDatabaseUsageError(message){
+ $('databaseUsageStatus').textContent=message;
+ $('databaseUsageText').textContent='確認できません';
+ $('databaseUsagePercent').textContent='--';
+ $('databaseUsageWarning').classList.add('hidden');
+}
+async function renderDatabaseUsage(){
+ if(databaseUsageBusy)return;
+ databaseUsageBusy=true;
+ $('databaseUsageStatus').textContent='データベース容量を取得しています…';
+ try{
+  const cloud=await window.KoujiCloudReady;
+  if(!cloud?.ready)throw Error('チームアカウントでログインしてください。');
+  const {data,error}=await cloud.client.rpc('get_database_usage_bytes');
+  if(error)throw error;
+  const bytes=Number(data);
+  if(!Number.isFinite(bytes)||bytes<0)throw Error('サーバーから正しい容量値が返されませんでした。');
+  const pct=bytes/DATABASE_FREE_LIMIT_BYTES*100;
+  await renderAnnualCapacity(bytes);
+  $('databaseUsageText').textContent=fmtBytes(bytes)+' / 500MB';
+  $('databaseUsagePercent').textContent=pct.toFixed(1)+'% 使用';
+  $('databaseUsageStatus').textContent='データベース実使用量';
+  $('databaseUsageCheckedAt').textContent='最終確認：'+new Date().toLocaleString('ja-JP');
+  const bar=$('databaseUsageBar');bar.style.width=Math.min(100,pct)+'%';bar.classList.toggle('warn',pct>=80&&pct<90);bar.classList.toggle('danger',pct>=90);
+  const warning=$('databaseUsageWarning');
+  if(pct>=90){warning.textContent='データベース容量が目安の90%を超えています。Supabase管理画面で契約状況を確認してください。';warning.classList.remove('hidden');warning.classList.add('danger');}
+  else if(pct>=80){warning.textContent='データベース容量が目安の80%を超えています。早めに確認してください。';warning.classList.remove('hidden');warning.classList.remove('danger');}
+  else warning.classList.add('hidden');
+ }catch(error){setDatabaseUsageError('自動取得できません：'+(error.message||error)+'。Supabase側のSQL設定が未実施の場合は、下記の設定手順が必要です。');}
+ finally{databaseUsageBusy=false;}
+}
+
+function render(){const title=document.getElementById('casesTitle');if(title)title.textContent=projectListMode==='completed'?'工事完了履歴':'未完了現場';try{renderProjects()}catch(e){console.error('現場一覧の描画エラー',e);const list=document.getElementById('projectList');if(list)list.innerHTML='<div class="empty">現場一覧の表示に失敗しました。データは削除されていません。画面を再読み込みしてください。</div>';}try{fillProjectSelects();renderSelectedProject();renderDimensions();renderSchedules();renderProjectPdfs()}catch(e){console.error('現場詳細の描画エラー',e);}if(document.getElementById('storage')&&!document.getElementById('storage').classList.contains('hidden')){renderStorageUsage();renderDatabaseUsage()}}
+
+const PHOTO_MAKER_ORIGIN='https://susumu5555.github.io';
+const PHOTO_MAKER_URL=PHOTO_MAKER_ORIGIN+'/photo-pdf-app/';
+let pdfDbPromise;
+function openPdfDb(){
+ if(pdfDbPromise)return pdfDbPromise;
+ pdfDbPromise=new Promise((resolve,reject)=>{
+  const req=indexedDB.open('genbaProjectPdfs',1);
+  req.onupgradeneeded=()=>{const d=req.result;if(!d.objectStoreNames.contains('pdfs'))d.createObjectStore('pdfs',{keyPath:'id'});};
+  req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+ });
+ return pdfDbPromise;
+}
+async function savePdfBlob(record){
+ const d=await openPdfDb();
+ return new Promise((resolve,reject)=>{
+  const tx=d.transaction('pdfs','readwrite');tx.objectStore('pdfs').put(record);
+  tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);
+ });
+}
+async function getPdfRecord(id){
+ const d=await openPdfDb();
+ return new Promise((resolve,reject)=>{
+  const req=d.transaction('pdfs','readonly').objectStore('pdfs').get(id);
+  req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);
+ });
+}
+function fmtBytes(n){return n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(2)+' MB';}
+function renderProjectPdfs(){
+ const pid=$('dProject').value,box=$('projectPdfList');
+ if(!pid){box.innerHTML='';return;}
+ const list=(db.pdfs||[]).filter(x=>x.projectId===pid).sort((a,b)=>(b.createdAt||'').localeCompare(a.createdAt||''));
+ const section=(category,title,desc)=>{const items=list.filter(x=>category==='report'?['report','unclassified'].includes(x.category||'unclassified'):(x.category||'unclassified')===category);
+  return `<div class="item" style="padding:14px;margin-top:12px"><h3 style="margin:0 0 5px">${title}</h3><div class="small">${desc}</div><div class="actions" style="margin:10px 0"><button class="secondary" onclick="openProjectPhotoMaker('${category}')">${title}の写真を追加</button></div>${items.length?items.map(x=>`<div class="item"><div style="flex:1"><strong>${esc(x.fileName)}</strong>${(x.category||'unclassified')==='unclassified'?'<div class="sub">分類未設定・既存PDF</div>':''}<div class="sub">${new Date(x.createdAt).toLocaleString('ja-JP')} ・ ${esc(x.sizeLabel)}</div></div><div class="actions" style="display:flex;align-items:center;width:100%"><button class="secondary" onclick="openSavedPdf('${x.id}')">画像確認</button><button class="secondary" onclick="downloadSavedPdf('${x.id}')">PDFファイルを保存</button><button class="danger" style="margin-left:auto" onclick="deleteSavedPdf('${x.id}')">削除</button></div></div>`).join(''):'<div class="empty">この区分の写真PDFはありません。</div>'}</div>`;
+ };
+ box.innerHTML='<h3>保存済み写真PDF</h3>'+section('report','報告用','工事完了報告などに使用する写真PDF')+section('support','補助用','施工状況・補足資料として使用する写真PDF');
+}
+window.downloadSavedPdf=async function(id){
+ const meta=(db.pdfs||[]).find(x=>x.id===id);if(!meta)return alert('PDF情報が見つかりません');
+ try{
+  let record=await getPdfRecord(id);
+  if(!await pdfBlobIsUsable(record?.blob)){
+   const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('端末内PDFが読み取れず、クラウドにも接続できません');
+   const found=await findCloudPdfForCleanup(meta,cloud);if(!found.blob)throw Error('正常なPDF実ファイルが端末・クラウドのどちらにも見つかりません');
+   record={id:meta.id,projectId:meta.projectId,fileName:meta.fileName,blob:found.blob,size:found.blob.size};await savePdfBlob(record);if(found.path)meta.storagePath=found.path;
+  }
+  const url=URL.createObjectURL(record.blob);const a=document.createElement('a');a.href=url;a.download=meta.fileName||record.fileName||'現場写真.pdf';a.style.display='none';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
+ }catch(e){alert('PDFをダウンロードできませんでした：'+(e.message||e));}
+};
+window.deleteSavedPdf=async function(id){
+ const meta=(db.pdfs||[]).find(x=>x.id===id);if(!meta)return alert('PDF情報が見つかりません');
+ if(!confirm('「'+meta.fileName+'」を削除しますか？\\n削除すると、この現場の共有データからも削除されます。'))return;
+ const original=cloneFieldData(db);
+ try{
+  if(!fieldCloudReady)throw Error('端末とクラウドの同期状態を確認できません。安全のため削除していません。');
+  // 先に管理情報の削除をクラウドへ確定し、参照が残ったまま実ファイルだけ消える状態を防ぐ。
+  db.pdfs=db.pdfs.filter(x=>x.id!==id);await save();for(let attempt=0;attempt<6&&localStorage.getItem(FIELD_PENDING_KEY)==='1';attempt++){await syncFieldCloud('写真PDF削除の管理情報を先に同期');if(localStorage.getItem(FIELD_PENDING_KEY)==='1')await new Promise(resolve=>setTimeout(resolve,700));}
+  if(localStorage.getItem(FIELD_PENDING_KEY)==='1'){
+   db=original;await save();
+   throw Error('削除記録をクラウドへ確定できなかったため、PDF実ファイルは削除していません。再試行してください。');
+  }
+  let cloudCleanupWarning='';
+  if(meta.storagePath){
+   const cloud=window.KoujiCloud;
+   if(!cloud?.ready)cloudCleanupWarning='クラウド実ファイルの削除は未完了です（ログインを確認してください）。';
+   else{
+    const {error}=await cloud.client.storage.from('field-pdfs').remove([meta.storagePath]);
+    if(error)cloudCleanupWarning='管理情報は削除済みですが、クラウド実ファイルの後片付けに失敗しました：'+error.message;
+   }
+  }
+  try{await removePdfBlobRecord(id);}catch(e){cloudCleanupWarning+=(cloudCleanupWarning?'\\n':'')+'端末内の実ファイルの後片付けに失敗しました：'+(e.message||e);}
+  renderProjectPdfs();$('pdfSaveStatus').textContent=cloudCleanupWarning||'写真PDFを削除しました。';
+ }catch(e){if(JSON.stringify(db)!==JSON.stringify(original)){db=original;try{await save()}catch(restoreError){console.error('PDF metadata rollback failed',restoreError);}}alert('PDFを削除できませんでした：'+(e.message||e));}
+};
+window.openSavedPdf=async function(id){
+ try{
+  const meta=(db.pdfs||[]).find(x=>x.id===id);if(!meta)return alert('PDF情報が見つかりません');
+  let record=await getPdfRecord(id);
+  if(!await pdfBlobIsUsable(record?.blob)){
+   const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('端末内PDFが読み取れず、クラウドにも接続できません');
+   const found=await findCloudPdfForCleanup(meta,cloud);if(!found.blob)throw Error('正常なPDF実ファイルが端末・クラウドのどちらにも見つかりません。共有設定から「開けないPDFを検査・一括整理」を実行してください。');
+   record={id:meta.id,projectId:meta.projectId,fileName:meta.fileName,blob:found.blob,size:found.blob.size};
+   await savePdfBlob(record);if(found.path)meta.storagePath=found.path;
+  }
+  const u=URL.createObjectURL(record.blob);const w=window.open(u,'_blank');if(!w){const a=document.createElement('a');a.href=u;a.download=record.fileName||meta.fileName;a.click();}setTimeout(()=>URL.revokeObjectURL(u),60000);
+ }catch(e){alert('PDFを開けませんでした：'+(e.message||e));}
+};
+window.addEventListener('message',async event=>{
+ if(event.origin!==PHOTO_MAKER_ORIGIN)return;
+ const m=event.data;
+ if(!m||m.type!=='PHOTO_PDF_READY'||!m.projectId||!(m.pdfBytes instanceof ArrayBuffer))return;
+ const project=db.projects.find(p=>p.id===m.projectId);
+ if(!project)return;
+ try{
+  const blob=new Blob([m.pdfBytes],{type:'application/pdf'});
+  const record={id:id(),projectId:m.projectId,fileName:m.fileName||'現場写真.pdf',createdAt:new Date().toISOString(),size:blob.size,sizeLabel:fmtBytes(blob.size),blob};
+  await savePdfBlob(record);
+  const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('ログイン状態を確認できません。PDFはこの端末に保存しました。');
+  const storagePath=cloud.user.id+'/'+m.projectId+'/'+record.id+'.pdf';
+  const {error:uploadError}=await cloud.client.storage.from('field-pdfs').upload(storagePath,blob,{contentType:'application/pdf',upsert:false});
+  if(uploadError)throw new Error('端末には保存しましたが、クラウドPDF保存に失敗しました：'+uploadError.message);
+  db.pdfs.push({id:record.id,projectId:record.projectId,category:['report','support'].includes(m.category)?m.category:'unclassified',fileName:record.fileName,createdAt:record.createdAt,size:record.size,sizeLabel:record.sizeLabel,storagePath});
+  await save();renderProjectPdfs();
+  $('pdfSaveStatus').textContent='写真PDFを端末とクラウドに保存しました。他の端末からも開けます。';
+  event.source?.postMessage({type:'PHOTO_PDF_SAVED',pdfId:record.id},event.origin);
+ }catch(e){
+  $('pdfSaveStatus').textContent='自動保存できませんでした：'+(e.message||e);
+  event.source?.postMessage({type:'PHOTO_PDF_SAVE_FAILED',message:e.message||String(e)},event.origin);
+ }
+});
+window.openProjectPhotoMaker=(category)=>{
+ const p=db.projects.find(x=>x.id===$('dProject').value);
+ if(!p){alert('先に対象現場を選択してください。');return;}
+ if(!['report','support'].includes(category))return;
+ const u=new URL(PHOTO_MAKER_URL);
+ u.searchParams.set('projectId',p.id);u.searchParams.set('projectName',p.name);u.searchParams.set('pdfCategory',category);
+ const returnUrl=new URL(location.href);returnUrl.search='';returnUrl.searchParams.set('page','ledger');returnUrl.searchParams.set('projectId',p.id);
+ u.searchParams.set('returnUrl',returnUrl.toString());
+ location.href=u.toString();
+};
+
+async function processPhotoPdfReturn(){
+ const raw=localStorage.getItem('genbaPhotoPdfReturn_v1');
+ if(!raw)return;
+ let handoff;
+ try{handoff=JSON.parse(raw)}catch(e){localStorage.removeItem('genbaPhotoPdfReturn_v1');return}
+ const project=db.projects.find(p=>p.id===handoff.projectId);
+ if(!project){$('pdfSaveStatus').textContent='保存先の現場が見つかりません。PDFデータは端末内に保持されています。';return}
+ try{
+  const record=await getPdfRecord(handoff.recordId);
+  if(!record?.blob)throw Error('作成したPDFデータを端末内で確認できません');
+  if(!(db.pdfs||[]).some(x=>x.id===record.id)){
+   const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('クラウドログインを確認できません');
+   const storagePath=cloud.user.id+'/'+record.projectId+'/'+record.id+'.pdf';
+   const {error:uploadError}=await cloud.client.storage.from('field-pdfs').upload(storagePath,record.blob,{contentType:'application/pdf',upsert:true});
+   if(uploadError)throw new Error('クラウドPDF保存に失敗しました：'+uploadError.message);
+   db.pdfs.push({id:record.id,projectId:record.projectId,category:['report','support'].includes(handoff.category)?handoff.category:'unclassified',fileName:record.fileName,createdAt:record.createdAt,size:record.size,sizeLabel:record.sizeLabel,storagePath});
+   await save();
+  }
+  localStorage.removeItem('genbaPhotoPdfReturn_v1');
+  $('dProject').value=record.projectId;
+  render();$('pdfSaveStatus').textContent='写真PDFをこの現場の端末とクラウドに保存しました。下の「保存済み写真PDF」から開いて写真を確認できます。';
+  $('projectPdfList').scrollIntoView({behavior:'smooth',block:'start'});
+ }catch(e){
+  $('pdfSaveStatus').textContent='PDFは端末内に保持されていますが、クラウド保存を完了できませんでした。再読み込みして再試行してください。'+(e.message||'');
+  console.error('Photo PDF return failed',e);
+ }
+}
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden'&&localStorage.getItem(FIELD_PENDING_KEY)==='1')syncFieldCloud('アプリ終了・バックグラウンド移行時');});
+window.addEventListener('pagehide',()=>{if(localStorage.getItem(FIELD_PENDING_KEY)==='1')syncFieldCloud('アプリ終了時');});
+const RESTORE_TRANSFER_DB='koujiRestoreTransfer_v1';
+function openRestoreTransferDb(){
+ return new Promise((resolve,reject)=>{
+  const request=indexedDB.open(RESTORE_TRANSFER_DB,1);
+  request.onupgradeneeded=()=>{const db=request.result;if(!db.objectStoreNames.contains('files'))db.createObjectStore('files',{keyPath:'id'});};
+  request.onsuccess=()=>resolve(request.result);
+  request.onerror=()=>reject(request.error||new Error('一時保存用データベースを開けません'));
+ });
+}
+async function takeRestoreTransferFile(){
+ const db=await openRestoreTransferDb();
+ try{
+  const record=await new Promise((resolve,reject)=>{
+   const tx=db.transaction('files','readonly'),request=tx.objectStore('files').get('pendingRestore');
+   request.onsuccess=()=>resolve(request.result||null);
+   request.onerror=()=>reject(request.error||new Error('一時保存したバックアップを読み取れません'));
+  });
+  if(!record?.file)throw new Error('一時保存したバックアップファイルが見つかりません。ホーム画面からもう一度選択してください。');
+  const file=record.file instanceof File?record.file:new File([record.file],record.fileName||'selected-backup.json',{type:'application/json'});
+  const input=document.getElementById('fieldRestoreFile');
+  const transfer=new DataTransfer();transfer.items.add(file);input.files=transfer.files;
+  input.dispatchEvent(new Event('change',{bubbles:true}));
+  await new Promise((resolve,reject)=>{
+   const tx=db.transaction('files','readwrite');tx.objectStore('files').delete('pendingRestore');
+   tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error||new Error('一時ファイルの後片付けに失敗しました'));
+  });
+ }finally{db.close();}
+}
+(async()=>{try{
+ const backupParams=new URLSearchParams(location.search);
+ if(backupParams.get('combinedBackup')==='1'){
+   await initializeFieldCloud();startFieldRemoteUpdates();
+   const ok=await downloadCombinedBackup();window.parent.postMessage({type:'kouji-combined-backup-result',ok,message:window.__lastCombinedBackupError||''},location.origin);return;
+  }
+  if(backupParams.get('backupOnly')==='1'){
+  await initializeFieldCloud();
+  const ok=await downloadCombinedBackup();
+  window.parent.postMessage({type:'kouji-backup-result',ok},location.origin);
+  return;
+ }
+ await initializeFieldCloud();
+ await loadProjectEstimateLinks();
+ if(backupParams.has('pdfBackupLink')){
+  const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('クラウドに接続できません');
+  const request=JSON.parse(backupParams.get('pdfBackupLink')||'{}'),pdfId=String(request.pdfId||''),path=String(request.path||'');
+  const meta=(db.pdfs||[]).find(x=>String(x.id)===pdfId);if(!meta)throw Error('対象PDFの管理情報が見つかりません');
+  if(!path.startsWith(String(cloud.user.id)+'/'))throw Error('ログインユーザー領域外のファイルは紐付けできません');
+  const current=await getPdfRecord(meta.id);if(await pdfBlobIsUsable(current?.blob))throw Error('端末に正常なPDFが既にあります。上書きは中止しました');
+  const result=await cloud.client.storage.from('field-pdfs').download(path);
+  if(result.error||!result.data)throw Error('選択した候補PDFを取得できません：'+(result.error?.message||'実体なし'));
+  if(!await pdfBlobIsUsable(result.data))throw Error('選択した候補は正常なPDFではありません');
+  await savePdfBlob({id:meta.id,projectId:meta.projectId,fileName:meta.fileName||'現場写真.pdf',blob:result.data,size:result.data.size});
+  const previousPath=meta.storagePath||'';meta.storagePath=path;
+  try{await save();}catch(error){meta.storagePath=previousPath;throw Error('端末への復旧は行いましたが、管理情報の同期に失敗しました。同期診断を確認してください：'+(error.message||error));}
+  window.parent.postMessage({type:'kouji-pdf-backup-link',ok:true,result:{pdfId,fileName:meta.fileName||pdfId,path,size:result.data.size}},location.origin);return;
+ }
+ if(backupParams.has('pdfBackupCandidate')){
+  const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('クラウドに接続できません');
+  const path=backupParams.get('pdfBackupCandidate')||'';
+  if(!path.startsWith(String(cloud.user.id)+'/'))throw Error('ログインユーザー領域外のファイルは取得できません');
+  const result=await cloud.client.storage.from('field-pdfs').download(path);
+  if(result.error||!result.data)throw Error('候補PDFを取得できません：'+(result.error?.message||'実体なし'));
+  if(!await pdfBlobIsUsable(result.data))throw Error('候補ファイルは正常なPDFではありません');
+  window.parent.postMessage({type:'kouji-pdf-backup-candidate',ok:true,result:{blob:result.data,path,name:path.split('/').pop()}},location.origin);return;
+ }
+ if(backupParams.get('pdfBackupRepair')){
+  const result=await repairBackupPdfFromCloud(backupParams.get('pdfBackupRepair'));window.parent.postMessage({type:'kouji-pdf-backup-repair',ok:true,result},location.origin);return;
+ }
+ if(backupParams.get('pdfBackupDeleteUnresolved')==='1'){
+  const result=await deleteUnresolvedPdfTestData();window.parent.postMessage({type:'kouji-pdf-backup-delete-unresolved',ok:true,result},location.origin);return;
+ }
+ if(backupParams.get('pdfBackupAutoRepair')==='1'){
+  const result=await autoRepairMissingPdfsFromCloud();window.parent.postMessage({type:'kouji-pdf-backup-auto-repair',ok:true,result},location.origin);return;
+ }
+ if(backupParams.get('pdfBackupDiagnose')==='1'){
+  const result=await diagnoseBackupPdfFiles();window.parent.postMessage({type:'kouji-pdf-backup-diagnose',ok:true,result},location.origin);return;
+ }
+ if(backupParams.get('pdfCleanupScan')==='1'){
+  const result=await scanUnusablePdfMetadata();window.parent.postMessage({type:'kouji-pdf-cleanup-scan',ok:true,result},location.origin);return;
+ }
+ if(backupParams.get('pdfCleanupDelete')==='1'){
+  const ids=JSON.parse(backupParams.get('ids')||'[]');if(!Array.isArray(ids)||!ids.length)throw Error('削除対象が指定されていません');
+  const result=await cleanupUnusablePdfMetadata(ids);window.parent.postMessage({type:'kouji-pdf-cleanup-delete',ok:true,result},location.origin);return;
+ }
+ if(backupParams.get('manualSyncOnly')==='1'){
+  let ok=false,message='';
+  try{
+   if(!fieldCloudReady)throw Error('端末とクラウドの更新状態を安全に確認できないため、同期を保留しました。同期診断で確認してください。');
+   if(localStorage.getItem(FIELD_PENDING_KEY)==='1'){
+    if(!fieldCloudReady)throw Error('端末とクラウドに差分があるため、安全のため同期を保留しました。同期診断で確認してください。');
+    await syncFieldCloud('メインメニューからの手動同期');
+    if(localStorage.getItem(FIELD_PENDING_KEY)==='1')throw Error('未同期データが残っています。同期診断を確認してください。');
+    message='端末の未同期データをクラウドへ保存しました。';
+   }else{
+    await checkRemoteFieldUpdates('メインメニューからの手動同期');
+    message='クラウドの最新データを確認しました。';
+   }
+   ok=true;
+  }catch(syncError){message=syncError.message||String(syncError);}
+  window.parent.postMessage({type:'kouji-manual-sync-result',ok,message},location.origin);
+  return;
+ }
+ startFieldRemoteUpdates();
+ if(localStorage.getItem(FIELD_PENDING_KEY)==='1')await syncFieldCloud('アプリ再起動時の未同期データ確認');
+ const returnProjectId=new URLSearchParams(location.search).get('projectId');
+ render();
+ // ZIPバックアップは新規登録画面を含む通常利用中に自動実行しない。必要時に設定画面から手動作成する。
+ const backupAction=new URLSearchParams(location.search).get('backupAction');
+ if(backupAction==='backup')setTimeout(()=>downloadFieldBackup(false),250);
+ if(backupAction==='restore')setTimeout(()=>document.getElementById('fieldRestoreFile')?.click(),250);
+ if(backupAction==='restorePending'){
+  try{await takeRestoreTransferFile();}
+  catch(transferError){alert('バックアップファイルを受け渡せませんでした：'+(transferError.message||transferError));}
+ }
+ /* 古い退避データは自動復元候補として表示しない。バックアップ自体は保持する。 */
+ if(returnProjectId&&db.projects.some(p=>p.id===returnProjectId)){$('dProject').value=returnProjectId;render()}
+ await processPhotoPdfReturn();
+}catch(e){const params=new URLSearchParams(location.search);if(params.get('manualSyncOnly')==='1')window.parent.postMessage({type:'kouji-manual-sync-result',ok:false,message:e.message||String(e)},location.origin);if(params.get('combinedBackup')==='1')window.parent.postMessage({type:'kouji-combined-backup-result',ok:false,message:e.message||String(e)},location.origin);if(params.get('pdfBackupDiagnose')==='1')window.parent.postMessage({type:'kouji-pdf-backup-diagnose',ok:false,message:e.message||String(e)},location.origin);if(params.get('pdfBackupRepair'))window.parent.postMessage({type:'kouji-pdf-backup-repair',ok:false,message:e.message||String(e)},location.origin);if(params.get('pdfCleanupScan')==='1')window.parent.postMessage({type:'kouji-pdf-cleanup-scan',ok:false,message:e.message||String(e)},location.origin);if(params.get('pdfCleanupDelete')==='1')window.parent.postMessage({type:'kouji-pdf-cleanup-delete',ok:false,message:e.message||String(e)},location.origin);fieldSyncDiagnostics.status='同期エラー：'+(e.message||e);renderFieldSyncDiagnostics();if(!['pdfCleanupScan','pdfCleanupDelete','pdfBackupDiagnose','pdfBackupRepair'].some(k=>params.has(k)))alert('クラウド同期を開始できません：'+(e.message||e));console.error(e)}})();
+</script><script>
+if('serviceWorker' in navigator && location.protocol==='https:'){
+ let reloadedAfterWorkerUpdate=false;
+ navigator.serviceWorker.addEventListener('controllerchange',()=>{
+  if(reloadedAfterWorkerUpdate)return;
+  reloadedAfterWorkerUpdate=true;
+  location.reload();
+ });
+ window.addEventListener('load',()=>{
+  navigator.serviceWorker.register('./service-worker.js',{updateViaCache:'none'})
+   .then(reg=>reg.update())
+   .catch(error=>console.warn('Service worker update failed',error));
+ });
+}
+</script></body></html>
