@@ -364,14 +364,17 @@ async function clearCurrentBrowserRegisteredCopies(){
   const k=localStorage.key(i);
   if(!k)continue;
   if(k==='genbaThreeModule_v1'||k==='koujiAppData'||
+     k==='koujiAppDataEncrypted'||k==='koujiBackupPasswordConfig'||
      k==='koujiFieldRestoreEpoch_v1'||k==='koujiInvoiceRestoreEpoch_v1'||
      k==='koujiFieldCloudRevision_v1'||k==='koujiInvoiceCloudRevision_v1'||
      k==='koujiInvoiceCloudBase_v1'||
      k==='koujiFieldData_preCloud_v1'||k==='koujiAppData_preCloud_v1'||
      k.startsWith('koujiFieldData_revisionConflict_')||
      k.startsWith('koujiAppData_revisionConflictBackup_v1_')||
-     k==='koujiFieldCloudPending_v1'||k==='koujiFieldCloudBase_v1'||
-     k==='koujiFieldFirstSyncOk_v1')remove.push(k);
+     k==='koujiFieldPendingSync_v1'||k==='koujiFieldSyncBase_v1'||
+     k==='koujiFieldFirstSyncOk_v1'||k==='koujiFieldAutoBackupLastAt_v1'||
+     k==='koujiFieldLastSyncAt_v1'||k==='koujiFieldDeletedPdfIds_v1'||
+     k==='koujiEstimatePrefill_v1')remove.push(k);
  }
  remove.forEach(k=>localStorage.removeItem(k));
  try{
