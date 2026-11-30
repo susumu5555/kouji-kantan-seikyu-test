@@ -1002,7 +1002,7 @@ async function readStoredZip(file){
  if(p>centralOffset+centralSize)throw Error('ZIPのファイル一覧の長さが不正です');
  return files;
 }
-async function parseFieldBackupFile(file){if(!String(file.name||'').toLowerCase().endsWith('.zip'))return JSON.parse(await file.text());const files=await readStoredZip(file),raw=files.get('data.json');if(!raw)throw Error('ZIP内にdata.jsonがありません');const parsed=JSON.parse(new TextDecoder().decode(raw));if(!['kouji-field-backup','kouji-combined-backup'].includes(parsed?.format))throw Error('工事管理アプリのZIPバックアップではありません');const allowed=parsed.format==='kouji-combined-backup'?[1,2]:[1,2,3];if(!allowed.includes(Number(parsed.version)))throw Error('このバックアップ形式のバージョンには対応していません：'+String(parsed.version));const pdfFiles=[],pdfMetadata=parsed.format==='kouji-combined-backup'?parsed.data?.fieldData?.pdfs:parsed.data?.pdfs;for(const meta of(Array.isArray(pdfMetadata)?pdfMetadata:[])){if(!meta||typeof meta.id!=='string'||!meta.id)throw Error('写真PDFの管理情報に不正なIDがあります');const bytes=files.get('pdfs/'+meta.id+'.pdf');if(!bytes)continue;pdfFiles.push({id:meta.id,fileName:meta.fileName||'現場写真.pdf',mimeType:'application/pdf',base64:await blobToBase64(new Blob([bytes],{type:'application/pdf'}))});}return{...parsed,pdfFiles};}
+async function parseFieldBackupFile(file){if(!String(file.name||'').toLowerCase().endsWith('.zip'))return JSON.parse(await file.text());const files=await readStoredZip(file),raw=files.get('data.json');if(!raw)throw Error('ZIP内にdata.jsonがありません');const parsed=JSON.parse(new TextDecoder().decode(raw));if(!['kouji-field-backup','kouji-combined-backup'].includes(parsed?.format))throw Error('工事管理アプリのZIPバックアップではありません');const allowed=parsed.format==='kouji-combined-backup'?[1,2]:[1,2,3];if(!allowed.includes(Number(parsed.version)))throw Error('このバックアップ形式のバージョンには対応していません：'+String(parsed.version));const pdfFiles=[],pdfMetadata=parsed.format==='kouji-combined-backup'?parsed.data?.fieldData?.pdfs:parsed.data?.pdfs;for(const meta of(Array.isArray(pdfMetadata)?pdfMetadata:[])){if(!meta||typeof meta.id!=='string'||!meta.id)throw Error('写真PDFの管理情報に不正なIDがあります');const bytes=files.get('pdfs/'+meta.id+'.pdf');if(!bytes)continue;pdfFiles.push({id:meta.id,fileName:meta.fileName||'現場写真.pdf',mimeType:'application/pdf',blob:new Blob([bytes],{type:'application/pdf'})});}return{...parsed,pdfFiles};}
 async function downloadCombinedBackup(){
  const status=document.getElementById('fieldBackupStatus');
  try{
@@ -1083,10 +1083,10 @@ document.getElementById('fieldRestoreFile')?.addEventListener('change',async eve
   await fieldCloudQueue.catch(()=>{});
   const restoredBlobs=[];
   for(const entry of pdfFiles){
-   if(!entry?.id||typeof entry.base64!=='string')throw Error('写真PDF実ファイルの形式が不正です');
+   if(!entry?.id||!(entry.blob instanceof Blob))throw Error('写真PDF実ファイルの形式が不正です');
    const meta=pdfMetadata.find(x=>x.id===entry.id);if(!meta)continue;
    if(!/^[A-Za-z0-9_-]+$/.test(String(meta.id||''))||!/^[A-Za-z0-9_-]+$/.test(String(meta.projectId||'')))throw Error('写真PDFのIDまたは現場IDに使用できない文字があります：'+String(meta.fileName||entry.id));
-   const blob=base64ToPdfBlob(entry.base64);if(!await pdfBlobIsUsable(blob))throw Error('写真PDFの内容がPDFとして正しくありません：'+String(meta.fileName||entry.id));
+   const blob=entry.blob;if(!await pdfBlobIsUsable(blob))throw Error('写真PDFの内容がPDFとして正しくありません：'+String(meta.fileName||entry.id));
    const storagePath=cloud.user.id+'/'+meta.projectId+'/'+meta.id+'-'+restoreEpoch+'.pdf';
    const {error:uploadError}=await cloud.client.storage.from('field-pdfs').upload(storagePath,blob,{contentType:'application/pdf',upsert:false});
    if(uploadError)throw uploadError;
