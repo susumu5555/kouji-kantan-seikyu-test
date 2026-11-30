@@ -165,6 +165,29 @@ body:has(#schedule:not(.hidden)) header .header-inner{max-width:none}
 .selected-day-event-actions button:hover{background:#0e4b91}
 .selected-day-event-actions button:active{transform:translateY(1px);box-shadow:0 1px 0 rgba(15,55,100,.18)}
 .selected-day-event-actions button:focus-visible{outline:3px solid #f0b429;outline-offset:3px}
+/* 強制適用：予定カードの「現場を確認」ボタン専用 */
+#schedule #selectedDayEvents .selected-day-event-actions button[data-open-ledger]{
+ display:inline-flex!important;align-items:center!important;justify-content:center!important;
+ width:auto!important;min-width:220px!important;min-height:62px!important;
+ padding:16px 28px!important;box-sizing:border-box!important;
+ background:#135eae!important;color:#fff!important;
+ border:2px solid #0b4c91!important;border-radius:13px!important;
+ font-size:18px!important;font-weight:850!important;line-height:1.25!important;
+ letter-spacing:.02em!important;white-space:nowrap!important;
+ box-shadow:0 4px 0 #0a3d76!important;
+}
+#schedule #selectedDayEvents .selected-day-event-actions button[data-open-ledger]:hover{
+ background:#0c4d96!important;
+}
+#schedule #selectedDayEvents .selected-day-event-actions button[data-open-ledger]:active{
+ transform:translateY(2px)!important;box-shadow:0 2px 0 #0a3d76!important;
+}
+@media(max-width:560px){
+ #schedule #selectedDayEvents .selected-day-event-actions{display:flex!important;justify-content:stretch!important}
+ #schedule #selectedDayEvents .selected-day-event-actions button[data-open-ledger]{
+  width:100%!important;min-width:0!important;min-height:60px!important;font-size:17px!important;
+ }
+}
 @media(max-width:560px){
  .selected-day-event-actions{justify-content:stretch}
  .selected-day-event-actions button{width:100%;min-width:0;min-height:56px;font-size:16px}
@@ -1837,7 +1860,7 @@ function renderSelectedDay(){
  const d=new Date(selectedCalendarDate+'T00:00:00');
  $('selectedDateHeading').textContent=d.getFullYear()+'年'+(d.getMonth()+1)+'月'+d.getDate()+'日（'+['日','月','火','水','木','金','土'][d.getDay()]+'）の予定';
  const a=db.schedules.filter(x=>{const from=x.startDate||x.date,to=x.endDate||x.date;return from&&selectedCalendarDate>=from&&selectedCalendarDate<=to;}).sort((x,y)=>(x.time||'').localeCompare(y.time||''));
- $('selectedDayEvents').innerHTML=a.length?a.map(x=>'<div class="item selected-day-event"><div class="itemtop"><strong>'+esc(x.time||'時刻未設定')+'　'+esc(projectName(x.projectId))+'</strong><span class="event-type '+scheduleTypeClass(x.type)+'">'+esc(x.type)+'</span></div><div class="sub">'+esc(x.content||'内容未入力')+'</div><div class="selected-day-event-actions"><button type="button" class="secondary" data-open-ledger="'+esc(x.projectId)+'">現場を確認</button></div></div>').join(''):'<div class="empty">この日の予定はありません。</div>';
+ $('selectedDayEvents').innerHTML=a.length?a.map(x=>'<div class="item selected-day-event"><div class="itemtop"><strong>'+esc(x.time||'時刻未設定')+'　'+esc(projectName(x.projectId))+'</strong><span class="event-type '+scheduleTypeClass(x.type)+'">'+esc(x.type)+'</span></div><div class="sub">'+esc(x.content||'内容未入力')+'</div><div class="selected-day-event-actions"><button type="button" class="primary open-ledger-primary" data-open-ledger="'+esc(x.projectId)+'" aria-label="この予定の現場台帳を開く">➜ 現場を確認</button></div></div>').join(''):'<div class="empty">この日の予定はありません。</div>';
  $('selectedDayEvents').querySelectorAll('[data-open-ledger]').forEach(button=>button.addEventListener('click',()=>openLedger(button.dataset.openLedger)));
 }
 $('prevMonth').onclick=()=>{calendarMonth=new Date(calendarMonth.getFullYear(),calendarMonth.getMonth()-1,1);renderCalendar()};
