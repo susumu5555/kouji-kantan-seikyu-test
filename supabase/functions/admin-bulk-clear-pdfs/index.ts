@@ -113,6 +113,7 @@ Deno.serve(async (req: Request) => {
     auth: { persistSession: false, autoRefreshToken: false },
   });
 
+  let resetDone = false;
   try {
     const { data: userData, error: userError } = await userClient.auth.getUser(jwt);
     if (userError || !userData.user) {
@@ -184,6 +185,7 @@ Deno.serve(async (req: Request) => {
         message: "初期化結果を確認できませんでした。データは変更していません。",
       }, 500);
     }
+    resetDone = true;
 
     let deleted = 0;
     for (let i = 0; i < inventory.paths.length; i += PAGE_SIZE) {
@@ -214,8 +216,8 @@ Deno.serve(async (req: Request) => {
   } catch (error) {
     return jsonResponse({
       ok: false,
-      reset: false,
+      reset: resetDone,
       message: error instanceof Error ? error.message : "一括削除処理でエラーが発生しました。",
-    }, 500);
+    }, resetDone ? 200 : 500);
   }
 });
