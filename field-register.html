@@ -1268,19 +1268,21 @@ function renderSelectedProject(){
  box.innerHTML=`<strong>${esc(p.name)}</strong><div class="sub">現場ID：${esc(p.managementNo||'番号未設定')}<br>顧客名：${esc(p.customer||'未登録')}<br>住所：${esc(p.address||'未登録')}<br>現場担当者：${esc(p.assignee||'未設定')}<br>工事日：${esc(p.workDate?p.workDate.replaceAll('-','/'):'未定')}<br>予定内容：${esc(p.scheduleContent||'未入力')}<br>登録日：${new Date(p.createdAt).toLocaleDateString('ja-JP')}</div>`;
 }
 $('dProject').onchange=()=>{renderSelectedProject();renderDimensions();renderProjectPdfs();loadProjectMemo($('dProject').value);$('pdfSaveStatus').textContent=''};
-let ledgerProjectDetailsBusy=false,ledgerProjectDetailsQueued=false,ledgerProjectDetailsTimer=null;
+let ledgerProjectDetailsBusy=false,ledgerProjectDetailsQueued=false,ledgerProjectDetailsTimer=null,ledgerProjectDetailsEditVersion=0;
 async function saveLedgerProjectDetails(){
  const status=$('ledgerProjectDetailsStatus');
  const projectId=$('dProject').value,project=db.projects.find(x=>x.id===projectId);
  if(!project){status.textContent='対象現場が選択されていません。';return;}
  if(ledgerProjectDetailsBusy){ledgerProjectDetailsQueued=true;return;}
  ledgerProjectDetailsBusy=true;status.textContent='保存中…';
+ const editVersionAtSave=ledgerProjectDetailsEditVersion;
  try{
   project.customer=$('ledgerCustomer').value.trim();
   project.address=$('ledgerAddress').value.trim();
   project.assignee=$('ledgerAssignee').value.trim();
   await save();
-  renderSelectedProject();renderProjects();
+  if(editVersionAtSave===ledgerProjectDetailsEditVersion)renderSelectedProject();
+  renderProjects();
   status.textContent=localStorage.getItem(FIELD_PENDING_KEY)==='1'
    ?'端末に保存しました。クラウド同期は保留中です。'
    :'自動保存しました。クラウド同期済み。';
@@ -1293,6 +1295,7 @@ async function saveLedgerProjectDetails(){
  }
 }
 function queueLedgerProjectDetailsSave(delay=600){
+ ledgerProjectDetailsEditVersion++;
  clearTimeout(ledgerProjectDetailsTimer);
  $('ledgerProjectDetailsStatus').textContent='未保存の変更があります…';
  ledgerProjectDetailsTimer=setTimeout(saveLedgerProjectDetails,delay);
