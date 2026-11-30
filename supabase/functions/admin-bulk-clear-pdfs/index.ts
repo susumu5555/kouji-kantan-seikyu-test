@@ -127,7 +127,7 @@ Deno.serve(async (req: Request) => {
         return jsonResponse({
           ok: false,
           reset: true,
-          files_total: paths.length,
+          files_total: inventory.paths.length,
           files_deleted: deleted,
           message: "登録データの初期化は完了しましたが、写真PDFの削除が途中で止まりました: " + error.message,
         });
