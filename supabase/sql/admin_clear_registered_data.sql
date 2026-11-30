@@ -1,5 +1,4 @@
--- 管理者専用：現場・見積請求の登録データを初期化するRPC
--- Storageの実ファイルはこのSQLから削除しません。ブラウザーからSupabase Storage APIで削除します。
+
 create or replace function public.admin_clear_registered_data()
 returns jsonb
 language plpgsql
@@ -25,6 +24,10 @@ begin
   ) then
     raise exception 'admin_required' using errcode = '42501';
   end if;
+
+  -- Serialize with the normal save_shared_document RPCs.
+  perform pg_advisory_xact_lock(hashtext('kouji_shared_document:field_data'));
+  perform pg_advisory_xact_lock(hashtext('kouji_shared_document:invoice_data'));
 
   select payload into v_field
   from public.shared_documents
@@ -53,8 +56,7 @@ begin
     'corporations', case when jsonb_typeof(v_invoice->'corporations') = 'array' then jsonb_array_length(v_invoice->'corporations') else 0 end
   );
 
-  -- 標準工事項目（d0～d16、sample_antenna、sample_eco）は残し、
-  -- 利用者が追加した独自項目だけを削除する。
+  -- Keep standard catalogs (d0-d16, sample antenna, sample eco); remove user items.
   select coalesce(jsonb_agg(item order by ord), '[]'::jsonb)
     into v_builtin_items
   from jsonb_array_elements(
@@ -69,6 +71,7 @@ begin
       else 0
     end;
 
+  -- Retain company/profile/tax/numbering and document-title settings.
   v_settings := case
     when jsonb_typeof(v_invoice->'settings') = 'object' then v_invoice->'settings'
     else jsonb_build_object(
