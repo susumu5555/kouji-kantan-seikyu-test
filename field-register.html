@@ -847,8 +847,27 @@ async function repairBackupPdfFromCloud(pdfId){
  await save();
  return{fileName:meta.fileName||meta.id,size:found.blob.size,path:found.path};
 }
+async function scanCloudPdfInventory(cloud){
+ const bucket=cloud.client.storage.from('field-pdfs'),root=String(cloud.user.id||''),queue=[{path:root,depth:0}],visited=new Set(),objects=[],errors=[];
+ while(queue.length){
+  const current=queue.shift();if(visited.has(current.path)||current.depth>16)continue;visited.add(current.path);
+  let offset=0;
+  while(true){
+   const page=await bucket.list(current.path,{limit:1000,offset});
+   if(page.error){errors.push({path:current.path,message:page.error.message||String(page.error)});break;}
+   const entries=page.data||[];
+   for(const entry of entries){
+    const path=current.path+'/'+entry.name;
+    if(entry.id===null){queue.push({path,depth:current.depth+1});continue;}
+    objects.push({path,name:entry.name,folder:current.path,size:entry.metadata?.size??null,mimetype:entry.metadata?.mimetype??entry.metadata?.contentType??null,created_at:entry.created_at??null,updated_at:entry.updated_at??null,metadata:entry.metadata||{}});
+   }
+   if(entries.length<1000)break;offset+=entries.length;
+  }
+ }
+ return{objects,errors,foldersVisited:visited.size};
+}
 async function diagnoseBackupPdfFiles(){
- const cloud=window.KoujiCloud,results=[];
+ const cloud=window.KoujiCloud,results=[];let inventory=null;if(cloud?.ready){inventory=await scanCloudPdfInventory(cloud);}
  for(const meta of (db.pdfs||[])){
   const item={id:String(meta?.id||''),fileName:meta?.fileName||meta?.id||'名称未設定',projectId:String(meta?.projectId||''),storagePath:String(meta?.storagePath||''),localStatus:'unknown',cloudStatus:'not_checked',status:'unknown',detail:''};
   try{
@@ -859,7 +878,7 @@ async function diagnoseBackupPdfFiles(){
   if(!cloud?.ready){item.cloudStatus='未確認';item.status='クラウド未確認';item.detail='クラウドに接続できないため、削除対象にはできません。';results.push(item);continue;}
   try{
    const folder=cloud.user.id+'/'+String(meta.projectId||'');
-   item.cloudUserId=cloud.user.id;item.expectedFolder=folder;
+   item.cloudUserId=cloud.user.id;item.expectedFolder=folder;item.inventoryCount=inventory?.objects?.length??0;item.inventoryErrors=inventory?.errors||[];item.inventoryCandidates=(inventory?.objects||[]).filter(x=>x.folder===folder||x.name===String(meta.fileName||'')||String(x.metadata?.fileName||x.metadata?.originalName||'')===String(meta.fileName||'')).slice(0,50);
    const folderListing=await cloud.client.storage.from('field-pdfs').list(folder,{limit:1000});
    if(folderListing.error){item.folderListError=folderListing.error.message;}
    else{item.folderEntries=(folderListing.data||[]).map(x=>({name:x.name,id:x.id??null,metadata:x.metadata||null}));}
