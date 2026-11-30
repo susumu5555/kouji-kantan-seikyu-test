@@ -204,6 +204,7 @@ body:has(#schedule:not(.hidden)) header .header-inner{max-width:none}
  <h3 style="margin:0 0 10px">現場情報の編集</h3>
  <label for="ledgerCustomer">顧客名</label><input id="ledgerCustomer" autocomplete="name" placeholder="顧客名">
  <label for="ledgerAddress">住所</label><input id="ledgerAddress" autocomplete="street-address" placeholder="住所">
+ <label for="ledgerPhone">顧客電話番号</label><input id="ledgerPhone" type="tel" autocomplete="tel" inputmode="tel" placeholder="例：090-1234-5678">
  <label for="ledgerAssignee">現場担当者</label><input id="ledgerAssignee" placeholder="現場担当者">
  <div id="ledgerProjectDetailsStatus" class="small" role="status" aria-live="polite" style="margin-top:10px">入力すると自動保存されます。</div>
 </div><div id="selectedProjectInfo" class="item empty">現場を選択すると、現場情報がここに表示されます。</div>
@@ -1553,9 +1554,10 @@ function renderSelectedProject(){
  box.className='item';
  $('ledgerCustomer').value=p.customer||'';
  $('ledgerAddress').value=p.address||'';
+ $('ledgerPhone').value=p.phone||'';
  $('ledgerAssignee').value=p.assignee||'';
  $('ledgerProjectDetailsStatus').textContent='入力すると自動保存されます。';
- box.innerHTML=`<strong>${esc(p.name)}</strong><div class="sub">現場ID：${esc(p.managementNo||'番号未設定')}<br>顧客名：${esc(p.customer||'未登録')}<br>住所：${esc(p.address||'未登録')}<br>現場担当者：${esc(p.assignee||'未設定')}<br>工事日：${esc(p.workDate?(p.workDate.replaceAll('-','/')+(p.workDateEnd&&p.workDateEnd!==p.workDate?' ～ '+p.workDateEnd.replaceAll('-','/') :'')):'未定')}<br>予定内容：${esc(p.scheduleContent||'未入力')}<br>登録日：${new Date(p.createdAt).toLocaleDateString('ja-JP')}</div>`;
+ box.innerHTML=`<strong>${esc(p.name)}</strong><div class="sub">現場ID：${esc(p.managementNo||'番号未設定')}<br>顧客名：${esc(p.customer||'未登録')}<br>住所：${esc(p.address||'未登録')}<br>顧客電話番号：${esc(p.phone||'未登録')}<br>現場担当者：${esc(p.assignee||'未設定')}<br>工事日：${esc(p.workDate?(p.workDate.replaceAll('-','/')+(p.workDateEnd&&p.workDateEnd!==p.workDate?' ～ '+p.workDateEnd.replaceAll('-','/') :'')):'未定')}<br>予定内容：${esc(p.scheduleContent||'未入力')}<br>登録日：${new Date(p.createdAt).toLocaleDateString('ja-JP')}</div>`;
 }
 $('dProject').onchange=()=>{renderSelectedProject();renderDimensions();renderProjectPdfs();loadProjectMemo($('dProject').value);$('pdfSaveStatus').textContent=''};
 let ledgerProjectDetailsBusy=false,ledgerProjectDetailsQueued=false,ledgerProjectDetailsTimer=null,ledgerProjectDetailsEditVersion=0;
@@ -1569,6 +1571,7 @@ async function saveLedgerProjectDetails(){
  try{
   project.customer=$('ledgerCustomer').value.trim();
   project.address=$('ledgerAddress').value.trim();
+  project.phone=$('ledgerPhone').value.trim();
   project.assignee=$('ledgerAssignee').value.trim();
   await save();
   if(editVersionAtSave===ledgerProjectDetailsEditVersion)renderSelectedProject();
@@ -1590,7 +1593,7 @@ function queueLedgerProjectDetailsSave(delay=600){
  $('ledgerProjectDetailsStatus').textContent='未保存の変更があります…';
  ledgerProjectDetailsTimer=setTimeout(saveLedgerProjectDetails,delay);
 }
-['ledgerCustomer','ledgerAddress','ledgerAssignee'].forEach(id=>{
+['ledgerCustomer','ledgerAddress','ledgerPhone','ledgerAssignee'].forEach(id=>{
  $(id).addEventListener('input',()=>queueLedgerProjectDetailsSave());
  $(id).addEventListener('change',()=>queueLedgerProjectDetailsSave(100));
 });
