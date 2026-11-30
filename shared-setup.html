@@ -26,7 +26,7 @@ details.advanced-settings{margin:14px 0 18px}details.advanced-settings>summary{c
 <div class="row"><button id="migrate" disabled>空のクラウド領域に初回登録</button></div><p id="migrationStatus" class="status">未実行</p></div>
 <div class="card"><h2>5. 現在の同期状態</h2><p>この設定ページは接続・ログイン・初回移行の準備用です。通常画面（現場登録・見積作成）へのリアルタイム同期は、アプリ本体への接続設定反映後に有効になります。</p><p class="muted">現時点で同期済みとは表示しません。既存端末のデータは移行完了・照合まで削除しないでください。</p></div>
 </details>
-<div class="card"><h2>7. 統合バックアップ・復元</h2><p class="muted">現場情報・訪問履歴・工事予定・写真PDFの実ファイル・見積履歴・請求データ・会社情報・項目設定を1つのZIPファイルにまとめて保存します。復元すると、これらすべてがバックアップ時点の内容に置き換わります。</p><p class="muted">※ZIPには現場・見積請求データと写真PDFに加え、オフライン閲覧専用の「offline-viewer.html」を同梱します。ZIPを展開し、offline-viewer.htmlを開いてdata.jsonを選ぶと閲覧できます。通常アプリで編集・同期する場合は、この画面から復元してください。</p><div class="row"><button id="combinedBackupButton" type="button">すべてまとめてバックアップ</button><button id="combinedRestoreButton" class="secondary" type="button">統合バックアップを復元</button></div><input type="file" id="combinedRestoreFile" accept=".zip,application/zip" hidden><p id="sharedToolsStatus" class="status">バックアップまたは復元を選択してください。</p><hr><p class="muted">写真PDFのクラウド保存容量の確認や、開けないPDFの検査・整理はこちらから行えます。</p><div class="row"><button id="sharedStorageButton" class="secondary" type="button">容量管理</button><button id="sharedPdfDiagnoseButton" class="secondary" type="button">写真PDFを個別診断</button><button id="sharedPdfCleanupButton" class="secondary" type="button">開けないPDFを検査・一括整理</button></div><div id="sharedPdfDiagnosticResults" class="status" style="display:none;margin-top:12px"></div></div>
+<div class="card"><h2>7. 統合バックアップ・復元</h2><p class="muted">現場情報・訪問履歴・工事予定・写真PDFの実ファイル・見積履歴・請求データ・会社情報・項目設定を1つのZIPファイルにまとめて保存します。復元すると、これらすべてがバックアップ時点の内容に置き換わります。</p><p class="muted">※ZIPには現場・見積請求データと写真PDFに加え、オフライン閲覧専用の「offline-viewer.html」を同梱します。ZIPを展開し、offline-viewer.htmlを開いてdata.jsonを選ぶと閲覧できます。通常アプリで編集・同期する場合は、この画面から復元してください。</p><div class="row"><button id="combinedBackupButton" type="button">すべてまとめてバックアップ</button><button id="combinedRestoreButton" class="secondary" type="button">統合バックアップを復元</button></div><input type="file" id="combinedRestoreFile" accept=".zip,application/zip" hidden><p id="sharedToolsStatus" class="status">バックアップまたは復元を選択してください。</p><hr><p class="muted">写真PDFのクラウド保存容量の確認や、開けないPDFの検査・整理はこちらから行えます。</p><div class="row"><button id="sharedStorageButton" class="secondary" type="button">容量管理</button><button id="sharedPdfDiagnoseButton" class="secondary" type="button">写真PDFを個別診断</button><button id="sharedPdfAutoRepairButton" class="secondary" type="button">一致したPDFを自動復旧</button><button id="sharedPdfCleanupButton" class="secondary" type="button">開けないPDFを検査・一括整理</button></div><div id="sharedPdfDiagnosticResults" class="status" style="display:none;margin-top:12px"></div></div>
 <details class="diagnostics-settings"><summary>同期エラーが発生したとき（診断・手動再同期）</summary>
 <div class="card"><h2>6. 同期診断・手動再同期</h2><p class="muted">通常は自動同期を使用します。同期が保留された場合や、別端末への反映を確認したい場合は、ここから同期診断を開いてください。端末・クラウド間の差分確認と手動再同期を実行できます。</p><a href="./field-register.html?page=cases&amp;diagnostics=1" style="display:inline-block;text-decoration:none;border-radius:9px;padding:12px 16px;background:#1457a6;color:#fff;font-weight:700;margin-top:8px">同期診断・手動再同期を開く</a></div>
 </details>
@@ -182,6 +182,23 @@ function renderPdfDiagnostic(result){
   finally{del.disabled=false;}
  };box.appendChild(del);
 }
+document.getElementById('sharedPdfAutoRepairButton').onclick=async()=>{
+ const button=document.getElementById('sharedPdfAutoRepairButton'),status=document.getElementById('sharedToolsStatus');
+ if(button.disabled)return;
+ const ok=confirm('クラウド内を検索し、PDF名が完全一致する候補が1つだけ見つかったものに限り、自動復旧します。候補が複数あるもの、名前が一致しないものは変更せず保留します。クラウドの元ファイルは削除しません。実行しますか？');
+ if(!ok)return;button.disabled=true;
+ try{
+  status.textContent='クラウド内のPDFを照合しています。一致が一意に確認できたものだけ復旧します…';
+  const result=await runPdfCleanupFrame('pdfBackupAutoRepair','1','kouji-pdf-backup-auto-repair');
+  const lines=['自動復旧結果：'+result.repaired.length+'件','未一致：'+result.unmatched.length+'件','候補複数・判定保留：'+result.ambiguous.length+'件'];
+  if(result.repaired.length)lines.push('復旧：'+result.repaired.map(x=>x.fileName).join('、'));
+  if(result.unmatched.length)lines.push('未一致：'+result.unmatched.map(x=>x.fileName||x.id).join('、'));
+  if(result.ambiguous.length)lines.push('保留：'+result.ambiguous.map(x=>x.fileName||x.id).join('、'));
+  status.textContent=lines.join('\\n');
+  const refreshed=await runPdfCleanupFrame('pdfBackupDiagnose','1','kouji-pdf-backup-diagnose');latestPdfDiagnostic=refreshed;renderPdfDiagnostic(refreshed);
+ }catch(error){status.textContent='自動復旧を完了できませんでした：'+(error.message||error)+'\\nデータは削除していません。';}
+ finally{button.disabled=false;}
+};
 document.getElementById('sharedPdfDiagnoseButton').onclick=async()=>{
  const button=document.getElementById('sharedPdfDiagnoseButton'),status=document.getElementById('sharedToolsStatus');
  if(button.disabled)return;button.disabled=true;status.textContent='写真PDFを1件ずつ端末・クラウドで検査しています。削除は行いません…';
