@@ -914,9 +914,19 @@ async function checkRemoteFieldUpdates(source='定期確認'){
   const remote=data.payload;
   if(!remote||!Array.isArray(remote.projects)||!Array.isArray(remote.visits)||!Array.isArray(remote.dimensions)||!Array.isArray(remote.schedules))throw Error('別端末のデータ形式が不正です');
   if(!Array.isArray(remote.pdfs))remote.pdfs=[];
+  const remoteEpoch=String(remote.__restoreEpoch||'');
+  const localEpoch=String(localStorage.getItem('koujiFieldRestoreEpoch_v1')||'');
+  const wasAdminReset=Boolean(remoteEpoch&&remoteEpoch!==localEpoch);
+  if(wasAdminReset){
+   await clearLocalPhotoPdfDatabase();
+   clearOldFieldRecoveryCopies();
+   localStorage.setItem('koujiFieldRestoreEpoch_v1',remoteEpoch);
+   localStorage.removeItem(FIELD_PENDING_KEY);localStorage.removeItem(FIELD_BASE_KEY);localStorage.removeItem(FIELD_FIRST_SYNC_OK_KEY);
+   fieldSyncTimers.forEach(clearTimeout);fieldSyncTimers=[];fieldSyncWindowStarted=false;clearFieldCloudRetry();
+  }
   db=cloneFieldData(remote);fieldCloudRevision=remoteRevision;fieldCloudBaseData=cloneFieldData(remote);
   localStorage.setItem(key,JSON.stringify(db));localStorage.setItem('koujiFieldCloudRevision_v1',String(remoteRevision));
-  fieldSyncDiagnostics.status='別端末の更新を自動反映しました（'+source+'）';
+  fieldSyncDiagnostics.status=wasAdminReset?'管理者による一括削除を検知。端末内の旧現場データ・PDFを消去し空の状態に更新':'別端末の更新を自動反映しました（'+source+'）';
   fieldSyncDiagnostics.localRevision=remoteRevision;fieldSyncDiagnostics.cloudRevision=remoteRevision;
   fieldSyncDiagnostics.localCounts=fieldDataCounts(db);fieldSyncDiagnostics.cloudCounts=fieldDataCounts(remote);
   renderFieldSyncDiagnostics();render();
