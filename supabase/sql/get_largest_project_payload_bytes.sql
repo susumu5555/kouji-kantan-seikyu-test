@@ -18,36 +18,36 @@ as $$
       )
   ),
   projects as (
-    select p as project, p->>'id' as project_id
+    select project, project->>'id' as project_id
     from field_doc,
-         jsonb_array_elements(coalesce(payload->'projects', '[]'::jsonb)) as p
+         jsonb_array_elements(coalesce(payload->'projects', '[]'::jsonb)) as project_rows(project)
   ),
   sizes as (
     select pg_column_size(jsonb_build_object(
       'project', projects.project,
       'visits', coalesce((
-        select jsonb_agg(x)
+        select jsonb_agg(item)
         from field_doc,
-             jsonb_array_elements(coalesce(payload->'visits', '[]'::jsonb)) as x
-        where x->>'projectId' = projects.project_id
+             jsonb_array_elements(coalesce(payload->'visits', '[]'::jsonb)) as visits_rows(item)
+        where item->>'projectId' = projects.project_id
       ), '[]'::jsonb),
       'dimensions', coalesce((
-        select jsonb_agg(x)
+        select jsonb_agg(item)
         from field_doc,
-             jsonb_array_elements(coalesce(payload->'dimensions', '[]'::jsonb)) as x
-        where x->>'projectId' = projects.project_id
+             jsonb_array_elements(coalesce(payload->'dimensions', '[]'::jsonb)) as dimensions_rows(item)
+        where item->>'projectId' = projects.project_id
       ), '[]'::jsonb),
       'schedules', coalesce((
-        select jsonb_agg(x)
+        select jsonb_agg(item)
         from field_doc,
-             jsonb_array_elements(coalesce(payload->'schedules', '[]'::jsonb)) as x
-        where x->>'projectId' = projects.project_id
+             jsonb_array_elements(coalesce(payload->'schedules', '[]'::jsonb)) as schedules_rows(item)
+        where item->>'projectId' = projects.project_id
       ), '[]'::jsonb),
       'pdfs', coalesce((
-        select jsonb_agg(x)
+        select jsonb_agg(item)
         from field_doc,
-             jsonb_array_elements(coalesce(payload->'pdfs', '[]'::jsonb)) as x
-        where x->>'projectId' = projects.project_id
+             jsonb_array_elements(coalesce(payload->'pdfs', '[]'::jsonb)) as pdfs_rows(item)
+        where item->>'projectId' = projects.project_id
       ), '[]'::jsonb)
     ))::bigint as bytes
     from projects
