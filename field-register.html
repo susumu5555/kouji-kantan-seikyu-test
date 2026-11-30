@@ -1081,7 +1081,7 @@ async function downloadCombinedBackup(){
   const blob=await createStoredZip(entries),url=URL.createObjectURL(blob),a=document.createElement('a'),d=new Date(),stamp=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('');
   a.href=url;a.download='工事管理_統合バックアップ_'+stamp+'.zip';a.style.display='none';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
   if(status)status.textContent='統合バックアップを作成しました。現場 '+fieldSnapshot.projects.length+'件・見積履歴 '+(invoiceDoc.payload.jobs||[]).length+'件・写真PDF '+pdfFiles.length+'件を含みます。'+(pendingField?'（端末側の未同期変更も含めて保存）':'')+' ダウンロードフォルダを確認してください。';return true;
- }catch(e){if(status)status.textContent='統合バックアップを作成できませんでした：'+(e.message||e);alert('統合バックアップを作成できませんでした。データは変更していません。\\n'+(e.message||e));return false;}
+ }catch(e){const message=e?.message||String(e);if(status)status.textContent='統合バックアップを作成できませんでした：'+message;window.__lastCombinedBackupError=message;if(window.parent===window)alert('統合バックアップを作成できませんでした。データは変更していません。\\n'+message);return false;}
 }
 async function downloadFieldBackup(auto=false){
  const status=document.getElementById('fieldBackupStatus');
@@ -1892,7 +1892,7 @@ async function takeRestoreTransferFile(){
  const backupParams=new URLSearchParams(location.search);
  if(backupParams.get('combinedBackup')==='1'){
    await initializeFieldCloud();startFieldRemoteUpdates();
-   const ok=await downloadCombinedBackup();window.parent.postMessage({type:'kouji-combined-backup-result',ok},location.origin);return;
+   const ok=await downloadCombinedBackup();window.parent.postMessage({type:'kouji-combined-backup-result',ok,message:window.__lastCombinedBackupError||''},location.origin);return;
   }
   if(backupParams.get('backupOnly')==='1'){
   await initializeFieldCloud();
