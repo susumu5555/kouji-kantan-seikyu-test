@@ -1022,7 +1022,7 @@ async function downloadFieldBackup(auto=false){
 document.getElementById('fieldBackupButton')?.addEventListener('click',()=>downloadFieldBackup(false));
 document.getElementById('fieldRestoreButton')?.addEventListener('click',()=>document.getElementById('fieldRestoreFile').click());
 document.getElementById('fieldRestoreFile')?.addEventListener('change',async event=>{
- const file=event.target.files?.[0];if(!file)return;const status=document.getElementById('fieldBackupStatus');let invoiceRollback=null,cloud=null;
+ const file=event.target.files?.[0];if(!file)return;const status=document.getElementById('fieldBackupStatus');let invoiceRollback=null,fieldRollback=null,cloud=null,uploadedPdfPaths=[],localRestoreSnapshot=null,localPdfSnapshot=[],fieldRestoreSaved=false,localRestoreChanged=false;
  try{
   const parsed=await parseFieldBackupFile(file),isCombined=parsed?.format==='kouji-combined-backup',backup=isCombined?parsed.data?.fieldData:(parsed?.format==='kouji-field-backup'?parsed.data:parsed),invoiceIncoming=isCombined?parsed.data?.invoiceData:null;
   if(!backup||!Array.isArray(backup.projects))throw Error('現場データのバックアップとして認識できません');
@@ -1039,6 +1039,11 @@ document.getElementById('fieldRestoreFile')?.addEventListener('change',async eve
   const counts=fieldDataCounts(restored);
   if(!confirm('【統合完全復元・重要】現在の端末とクラウドのデータを、バックアップ時点の内容に置き換えます。\\n\\n現場・訪問履歴・寸法・予定・写真PDF・見積履歴・請求データ・会社情報・項目設定が対象です。\\n\\n復元件数：現場 '+counts.projects+'件／訪問 '+counts.visits+'件／寸法 '+counts.dimensions+'件／予定 '+counts.schedules+'件／写真PDF '+counts.pdfs+'件（実ファイル '+pdfFiles.length+'件）／見積履歴 '+(invoiceIncoming?.jobs?.length||0)+'件\\n\\n現在のデータは置き換わります。実行前に現在のバックアップを別途保管していますか？'))return;
   cloud=await window.KoujiCloudReady;if(!cloud?.ready)throw Error('クラウド認証を確認できません。復元は実行していません。');
+  const currentField=await cloud.client.from('shared_documents').select('revision,payload').eq('document_key','field_data').maybeSingle();if(currentField.error)throw currentField.error;if(!currentField.data?.payload)throw Error('現在の現場データを確認できません。復元を中止しました。');fieldRollback={payload:currentField.data.payload,revision:Number(currentField.data.revision),savedRevision:null};
+  if(isCombined){const currentInvoice=await cloud.client.from('shared_documents').select('revision,payload').eq('document_key','invoice_data').maybeSingle();if(currentInvoice.error)throw currentInvoice.error;if(!currentInvoice.data?.payload)throw Error('現在の見積・請求データを確認できません。復元を中止しました。');invoiceRollback={payload:currentInvoice.data.payload,revision:Number(currentInvoice.data.revision),savedRevision:null};}
+  localRestoreSnapshot={data:cloneFieldData(db),raw:localStorage.getItem(key),revision:localStorage.getItem('koujiFieldCloudRevision_v1'),base:localStorage.getItem(FIELD_BASE_KEY),restoreEpoch:localStorage.getItem('koujiFieldRestoreEpoch_v1'),pending:localStorage.getItem(FIELD_PENDING_KEY),firstSync:localStorage.getItem(FIELD_FIRST_SYNC_OK_KEY)};
+  for(const oldMeta of(localRestoreSnapshot.data.pdfs||[])){const oldRecord=await getPdfRecord(oldMeta.id);if(oldRecord?.blob)localPdfSnapshot.push(oldRecord);}
+  if(isCombined){const invoiceSave=await cloud.client.rpc('save_shared_document',{p_document_key:'invoice_data',p_payload:invoiceIncoming,p_expected_revision:invoiceRollback.revision});if(invoiceSave.error)throw invoiceSave.error;const invoiceRow=Array.isArray(invoiceSave.data)?invoiceSave.data[0]:invoiceSave.data;if(!invoiceRow?.revision)throw Error('見積・請求データの保存結果を確認できません');invoiceRollback.savedRevision=Number(invoiceRow.revision);}
   if(isCombined){const currentInvoice=await cloud.client.from('shared_documents').select('revision,payload').eq('document_key','invoice_data').maybeSingle();if(currentInvoice.error)throw currentInvoice.error;if(!currentInvoice.data)throw Error('現在の見積・請求データを確認できません。復元を中止しました。');invoiceRollback={payload:currentInvoice.data.payload,revision:Number(currentInvoice.data.revision),savedRevision:null};const invoiceSave=await cloud.client.rpc('save_shared_document',{p_document_key:'invoice_data',p_payload:invoiceIncoming,p_expected_revision:invoiceRollback.revision});if(invoiceSave.error)throw invoiceSave.error;const invoiceRow=Array.isArray(invoiceSave.data)?invoiceSave.data[0]:invoiceSave.data;if(!invoiceRow?.revision)throw Error('見積・請求データの保存結果を確認できません');invoiceRollback.savedRevision=Number(invoiceRow.revision);}
   status.textContent='写真PDFをクラウドに復元中です。画面を閉じないでください。';
   fieldSyncTimers.forEach(clearTimeout);fieldSyncTimers=[];fieldSyncWindowStarted=false;
@@ -1047,18 +1052,19 @@ document.getElementById('fieldRestoreFile')?.addEventListener('change',async eve
   for(const entry of pdfFiles){
    if(!entry?.id||typeof entry.base64!=='string')throw Error('写真PDF実ファイルの形式が不正です');
    const meta=pdfMetadata.find(x=>x.id===entry.id);if(!meta)continue;
-   const blob=base64ToPdfBlob(entry.base64);
-   const storagePath=meta.storagePath||cloud.user.id+'/'+meta.projectId+'/'+meta.id+'.pdf';
-   const {error:uploadError}=await cloud.client.storage.from('field-pdfs').upload(storagePath,blob,{contentType:'application/pdf',upsert:true});
+   if(!/^[A-Za-z0-9_-]+$/.test(String(meta.id||''))||!/^[A-Za-z0-9_-]+$/.test(String(meta.projectId||'')))throw Error('写真PDFのIDまたは現場IDに使用できない文字があります：'+String(meta.fileName||entry.id));
+   const blob=base64ToPdfBlob(entry.base64);if(!await pdfBlobIsUsable(blob))throw Error('写真PDFの内容がPDFとして正しくありません：'+String(meta.fileName||entry.id));
+   const storagePath=cloud.user.id+'/'+meta.projectId+'/'+meta.id+'-'+restoreEpoch+'.pdf';
+   const {error:uploadError}=await cloud.client.storage.from('field-pdfs').upload(storagePath,blob,{contentType:'application/pdf',upsert:false});
    if(uploadError)throw uploadError;
-   meta.storagePath=storagePath;restoredBlobs.push({id:meta.id,projectId:meta.projectId,fileName:meta.fileName||entry.fileName,blob,size:blob.size});
+   uploadedPdfPaths.push(storagePath);meta.storagePath=storagePath;restoredBlobs.push({id:meta.id,projectId:meta.projectId,fileName:meta.fileName||entry.fileName,blob,size:blob.size});
   }
   let saved=false,lastError=null;
   for(let attempt=0;attempt<8;attempt++){
    const latest=await cloud.client.from('shared_documents').select('revision').eq('document_key','field_data').maybeSingle();
    if(latest.error)throw latest.error;if(!latest.data)throw Error('クラウド上の現場データが見つかりません');
    const {data:result,error}=await cloud.client.rpc('save_shared_document',{p_document_key:'field_data',p_payload:restored,p_expected_revision:Number(latest.data.revision)});
-   if(!error){const row=Array.isArray(result)?result[0]:result;if(!row?.revision)throw Error('クラウドの保存結果を確認できません');fieldCloudRevision=Number(row.revision);saved=true;break;}
+   if(!error){const row=Array.isArray(result)?result[0]:result;if(!row?.revision)throw Error('クラウドの保存結果を確認できません');fieldCloudRevision=Number(row.revision);fieldRollback.savedRevision=fieldCloudRevision;fieldRestoreSaved=true;saved=true;break;}
    lastError=error;if(!String(error.message||error).includes('revision_conflict'))throw error;
    await new Promise(resolve=>setTimeout(resolve,Math.min(350*Math.pow(2,attempt),3000)));
   }
@@ -1071,14 +1077,19 @@ document.getElementById('fieldRestoreFile')?.addEventListener('change',async eve
     tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);
    });
   }
-  db=cloneFieldData(restored);fieldCloudBaseData=cloneFieldData(restored);fieldCloudReady=true;
+  localRestoreChanged=true;db=cloneFieldData(restored);fieldCloudBaseData=cloneFieldData(restored);fieldCloudReady=true;
   localStorage.setItem('koujiFieldRestoreEpoch_v1',restoreEpoch);
   localStorage.setItem(key,JSON.stringify(restored));localStorage.setItem('koujiFieldCloudRevision_v1',String(fieldCloudRevision));
   localStorage.setItem(FIELD_BASE_KEY,JSON.stringify(restored));localStorage.removeItem(FIELD_PENDING_KEY);localStorage.removeItem(FIELD_FIRST_SYNC_OK_KEY);
   localStorage.setItem('koujiFieldLastSyncAt_v1',String(Date.now()));
   updateFieldSyncState('バックアップファイルの内容で完全復元済み');
   render();status.textContent='完全復元が完了しました。写真PDF実ファイル '+restoredBlobs.length+'件も端末とクラウドに復元しました。';
- }catch(e){let rollbackMessage='';if(invoiceRollback?.savedRevision){try{const latest=await cloud.client.from('shared_documents').select('revision').eq('document_key','invoice_data').maybeSingle();if(latest.error)throw latest.error;const rollback=await cloud.client.rpc('save_shared_document',{p_document_key:'invoice_data',p_payload:invoiceRollback.payload,p_expected_revision:Number(latest.data.revision)});if(rollback.error)throw rollback.error;rollbackMessage=' 見積・請求データは復元前の状態に戻しました。';}catch(rollbackError){rollbackMessage=' ただし見積・請求データの自動ロールバックを確認できません。同期診断・管理者確認が必要です：'+(rollbackError.message||rollbackError);}}status.textContent='完全復元できませんでした：'+(e.message||e)+rollbackMessage;alert('完全復元できませんでした：'+(e.message||e)+rollbackMessage+'\\n現場データの復元状況を確認してください。');}
+ }catch(e){let rollbackMessage='',fieldRollbackOk=!fieldRestoreSaved;
+  if(fieldRollback?.savedRevision){try{const latest=await cloud.client.from('shared_documents').select('revision').eq('document_key','field_data').maybeSingle();if(latest.error)throw latest.error;if(!latest.data)throw Error('現場データの現在版が見つかりません');const rollback=await cloud.client.rpc('save_shared_document',{p_document_key:'field_data',p_payload:fieldRollback.payload,p_expected_revision:Number(latest.data.revision)});if(rollback.error)throw rollback.error;fieldRollbackOk=true;rollbackMessage+=' 現場データは復元前の状態に戻しました。';}catch(rollbackError){rollbackMessage+=' 現場データの自動ロールバックを確認できません：'+(rollbackError.message||rollbackError);}}
+  if(invoiceRollback?.savedRevision){try{const latest=await cloud.client.from('shared_documents').select('revision').eq('document_key','invoice_data').maybeSingle();if(latest.error)throw latest.error;if(!latest.data)throw Error('見積・請求データの現在版が見つかりません');const rollback=await cloud.client.rpc('save_shared_document',{p_document_key:'invoice_data',p_payload:invoiceRollback.payload,p_expected_revision:Number(latest.data.revision)});if(rollback.error)throw rollback.error;rollbackMessage+=' 見積・請求データは復元前の状態に戻しました。';}catch(rollbackError){rollbackMessage+=' 見積・請求データの自動ロールバックを確認できません：'+(rollbackError.message||rollbackError);}}
+  if(localRestoreChanged&&localRestoreSnapshot){try{const pdfDb=await openPdfDb();await new Promise((resolve,reject)=>{const tx=pdfDb.transaction('pdfs','readwrite'),store=tx.objectStore('pdfs');store.clear();localPdfSnapshot.forEach(record=>store.put(record));tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);});db=cloneFieldData(localRestoreSnapshot.data);if(localRestoreSnapshot.raw===null)localStorage.removeItem(key);else localStorage.setItem(key,localRestoreSnapshot.raw);if(localRestoreSnapshot.revision===null)localStorage.removeItem('koujiFieldCloudRevision_v1');else localStorage.setItem('koujiFieldCloudRevision_v1',localRestoreSnapshot.revision);if(localRestoreSnapshot.base===null)localStorage.removeItem(FIELD_BASE_KEY);else localStorage.setItem(FIELD_BASE_KEY,localRestoreSnapshot.base);if(localRestoreSnapshot.restoreEpoch===null)localStorage.removeItem('koujiFieldRestoreEpoch_v1');else localStorage.setItem('koujiFieldRestoreEpoch_v1',localRestoreSnapshot.restoreEpoch);if(localRestoreSnapshot.pending===null)localStorage.removeItem(FIELD_PENDING_KEY);else localStorage.setItem(FIELD_PENDING_KEY,localRestoreSnapshot.pending);if(localRestoreSnapshot.firstSync===null)localStorage.removeItem(FIELD_FIRST_SYNC_OK_KEY);else localStorage.setItem(FIELD_FIRST_SYNC_OK_KEY,localRestoreSnapshot.firstSync);rollbackMessage+=' 端末内の復元前データも戻しました。';}catch(localRollbackError){rollbackMessage+=' 端末内データの自動復旧を確認できません：'+(localRollbackError.message||localRollbackError);}}
+  if(uploadedPdfPaths.length&&fieldRollbackOk){try{const removed=await cloud.client.storage.from('field-pdfs').remove(uploadedPdfPaths);if(removed.error)throw removed.error;rollbackMessage+=' 復元途中でアップロードした写真PDFを整理しました。';}catch(cleanupError){rollbackMessage+=' 復元途中の写真PDFファイルがクラウドに残っています（未参照）：'+(cleanupError.message||cleanupError);}}
+  status.textContent='完全復元できませんでした：'+(e.message||e)+rollbackMessage;alert('完全復元できませんでした：'+(e.message||e)+rollbackMessage+'\\n現場データの復元状況を確認してください。');}
  finally{event.target.value='';}
 });
 function runWeeklyFieldBackup(){const shouldRun=()=>{const last=Number(localStorage.getItem(FIELD_BACKUP_LAST_KEY)||0);return !last||Date.now()-last>=7*24*60*60*1000;};if(shouldRun())setTimeout(()=>{if(shouldRun())downloadFieldBackup(true);},1800);}
