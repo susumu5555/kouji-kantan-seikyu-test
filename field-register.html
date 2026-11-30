@@ -858,13 +858,18 @@ async function diagnoseBackupPdfFiles(){
   if(item.localStatus==='正常'){item.status='正常';item.detail='端末内に正常なPDFがあります。';results.push(item);continue;}
   if(!cloud?.ready){item.cloudStatus='未確認';item.status='クラウド未確認';item.detail='クラウドに接続できないため、削除対象にはできません。';results.push(item);continue;}
   try{
+   const folder=cloud.user.id+'/'+String(meta.projectId||'');
+   item.cloudUserId=cloud.user.id;item.expectedFolder=folder;
+   const folderListing=await cloud.client.storage.from('field-pdfs').list(folder,{limit:1000});
+   if(folderListing.error){item.folderListError=folderListing.error.message;}
+   else{item.folderEntries=(folderListing.data||[]).map(x=>({name:x.name,id:x.id??null,metadata:x.metadata||null}));}
    const found=await findCloudPdfForCleanup(meta,cloud);
    if(found.blob){
     item.cloudStatus='正常';item.foundPath=found.path;item.status='再取得可能';item.detail='クラウドに正常なPDFがあります。削除せず、端末へ再取得できます。';
    }else if((found.badPaths||[]).length){
     item.cloudStatus='破損';item.badPaths=found.badPaths;item.status='破損ファイルあり';item.detail='端末内PDFとクラウドPDFが正常ではありません。削除前にファイル名・保存先を確認してください。';
    }else{
-    item.cloudStatus='見つからない';item.status='実体なし確認';item.detail='端末と、検索可能なクラウド保存領域の両方で実ファイルを確認できませんでした。';
+    item.cloudStatus='見つからない';item.status='判定保留';item.detail='指定フォルダー内の実ファイル一覧と全体検索の結果を確認してください。実体がないと断定して削除することはできません。';
    }
   }catch(error){
    item.cloudStatus='検査エラー';item.status='判定保留';item.detail=error?.message||String(error);
