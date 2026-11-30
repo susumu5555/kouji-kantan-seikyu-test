@@ -359,7 +359,7 @@ body:has(#schedule:not(.hidden)) header .header-inner{max-width:none}
 <section id="storage" class="page hidden">
 <div class="panel storage-panel">
  <h2>クラウド容量管理</h2>
- <p class="small">写真PDFの保存量はこの画面で集計します。データベース容量と月間通信量はアプリから自動取得せず、Supabase公式管理画面で確認します。</p>
+ <p class="small">写真PDFの保存量はこの画面で集計します。データベース容量はSupabaseの読み取り専用関数から自動取得します。月間通信量はSupabase公式管理画面で確認します。</p>
  <h3>① 写真PDFのクラウド保存容量</h3>
  <div id="storageUsageStatus" class="storage-status">容量を確認しています…</div>
  <div class="storage-meter"><div id="storageUsageBar" class="storage-meter-fill"></div></div>
@@ -374,9 +374,9 @@ body:has(#schedule:not(.hidden)) header .header-inner{max-width:none}
  <div class="actions"><button class="primary" id="refreshStorageUsage" type="button">写真PDF容量を再確認</button></div>
  <hr style="margin:22px 0;border:0;border-top:1px solid #dce3e8">
  <h3>② データベース容量</h3>
- <div id="databaseUsageStatus" class="storage-status" role="status" aria-live="polite">データベース容量はSupabase管理画面で確認してください。</div>
+ <div id="databaseUsageStatus" class="storage-status" role="status" aria-live="polite">データベース容量を取得しています…</div>
  <div class="storage-meter"><div id="databaseUsageBar" class="storage-meter-fill"></div></div>
- <div class="storage-numbers"><strong id="databaseUsageText">アプリ内自動取得対象外</strong><span id="databaseUsagePercent">--</span></div>
+ <div class="storage-numbers"><strong id="databaseUsageText">--</strong><span id="databaseUsagePercent">--</span></div>
  <div id="databaseUsageWarning" class="storage-warning hidden" role="status"></div>
  <div class="storage-details"><div><span>無料プランの目安</span><strong>500MB</strong></div><div><span>対象</span><strong>現場・見積等</strong></div></div>
  <div class="small" id="databaseUsageCheckedAt">未確認</div>
@@ -1938,20 +1938,65 @@ async function renderStorageUsage(){
 }
 $('refreshStorageUsage')?.addEventListener('click',renderStorageUsage);
 const DATABASE_FREE_LIMIT_BYTES=500*1024*1024;
-// データベース実容量はSupabase公式管理画面で確認する。
-// アプリから未設定RPCを呼び出さず、容量画面でRPCエラーを発生させない。
-function renderDatabaseUsage(){
- $('databaseUsageStatus').textContent='データベース容量はSupabase管理画面で確認してください。';
- $('databaseUsageText').textContent='アプリ内自動取得対象外';
+async function renderAnnualCapacity(currentBytes){
+ const status=$('annualCapacityStatus');
+ status.textContent='登録履歴から最大現場の容量を集計しています…';
+ try{
+  const cloud=await window.KoujiCloudReady;
+  if(!cloud?.ready)throw Error('チームアカウントでログインしてください。');
+  const {data,error}=await cloud.client.rpc('get_largest_project_payload_bytes');
+  if(error)throw error;
+  const maxBytes=Number(data);
+  if(!Number.isFinite(maxBytes)||maxBytes<0)throw Error('最大現場の容量を正しく取得できませんでした。');
+  const annualBytes=maxBytes*365;
+  const projected=currentBytes+annualBytes;
+  const projectedPct=projected/DATABASE_FREE_LIMIT_BYTES*100;
+  $('largestProjectBytes').textContent=fmtBytes(maxBytes);
+  $('annualProjectBytes').textContent=fmtBytes(annualBytes);
+  status.textContent='最大現場を毎日1件、365件追加した場合の推定使用量：'+fmtBytes(projected)+' / 500MB（'+projectedPct.toFixed(1)+'%）';
+  status.classList.toggle('storage-warning',projectedPct>=80);
+  if(projectedPct>=90)status.classList.add('danger');else status.classList.remove('danger');
+  $('annualCapacityCheckedAt').textContent='試算確認：'+new Date().toLocaleString('ja-JP');
+ }catch(error){
+  $('largestProjectBytes').textContent='確認できません';
+  $('annualProjectBytes').textContent='--';
+  status.textContent='年間保存見込みは取得できません：'+(error.message||error)+'。年間容量診断用SQLの設定が必要です。';
+  status.classList.add('storage-warning');
+ }
+}
+let databaseUsageBusy=false;
+function setDatabaseUsageError(message){
+ $('databaseUsageStatus').textContent=message;
+ $('databaseUsageText').textContent='確認できません';
  $('databaseUsagePercent').textContent='--';
- $('databaseUsageCheckedAt').textContent='確認先：Supabase公式管理画面';
- $('databaseUsageBar').style.width='0%';
- $('databaseUsageBar').classList.remove('warn','danger');
  $('databaseUsageWarning').classList.add('hidden');
- $('largestProjectBytes').textContent='アプリ内では取得しません';
- $('annualProjectBytes').textContent='--';
- $('annualCapacityStatus').textContent='データベース容量の確認・年間見込みはSupabase管理画面で確認してください。';
- $('annualCapacityCheckedAt').textContent='未確認';
+}
+async function renderDatabaseUsage(){
+ if(databaseUsageBusy)return;
+ databaseUsageBusy=true;
+ $('databaseUsageStatus').textContent='データベース容量を取得しています…';
+ try{
+  const cloud=await window.KoujiCloudReady;
+  if(!cloud?.ready)throw Error('チームアカウントでログインしてください。');
+  const {data,error}=await cloud.client.rpc('get_database_usage_bytes');
+  if(error)throw error;
+  const bytes=Number(data);
+  if(!Number.isFinite(bytes)||bytes<0)throw Error('サーバーから正しい容量値が返されませんでした。');
+  const pct=bytes/DATABASE_FREE_LIMIT_BYTES*100;
+  $('databaseUsageText').textContent=fmtBytes(bytes)+' / 500MB';
+  $('databaseUsagePercent').textContent=pct.toFixed(1)+'% 使用';
+  $('databaseUsageStatus').textContent='データベース実使用量';
+  $('databaseUsageCheckedAt').textContent='最終確認：'+new Date().toLocaleString('ja-JP');
+  const bar=$('databaseUsageBar');bar.style.width=Math.min(100,pct)+'%';bar.classList.toggle('warn',pct>=80&&pct<90);bar.classList.toggle('danger',pct>=90);
+  const warning=$('databaseUsageWarning');
+  if(pct>=90){warning.textContent='データベース容量が目安の90%を超えています。Supabase管理画面で契約状況を確認してください。';warning.classList.remove('hidden');warning.classList.add('danger');}
+  else if(pct>=80){warning.textContent='データベース容量が目安の80%を超えています。早めに確認してください。';warning.classList.remove('hidden');warning.classList.remove('danger');}
+  else warning.classList.add('hidden');
+  await renderAnnualCapacity(bytes);
+ }catch(error){
+  setDatabaseUsageError('自動取得できません：'+(error.message||error)+'。Supabase側の容量取得SQLを実行してください。');
+ }
+ finally{databaseUsageBusy=false;}
 }
 
 function render(){const title=document.getElementById('casesTitle');if(title)title.textContent=projectListMode==='completed'?'工事完了履歴':'未完了現場';try{renderProjects()}catch(e){console.error('現場一覧の描画エラー',e);const list=document.getElementById('projectList');if(list)list.innerHTML='<div class="empty">現場一覧の表示に失敗しました。データは削除されていません。画面を再読み込みしてください。</div>';}try{fillProjectSelects();renderSelectedProject();renderDimensions();renderSchedules();renderProjectPdfs()}catch(e){console.error('現場詳細の描画エラー',e);}if(document.getElementById('storage')&&!document.getElementById('storage').classList.contains('hidden')){renderStorageUsage();renderDatabaseUsage()}}
