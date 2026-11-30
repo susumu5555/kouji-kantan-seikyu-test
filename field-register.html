@@ -219,9 +219,44 @@ body:has(#schedule:not(.hidden)) header .header-inner{max-width:none}
  .project-card-status-actions button{flex:0 1 auto}
  .project-card-status-actions .danger{margin-top:0}
 }
+
+/* 最終上書き：端末別の古い指定より優先してAndroidと同じ並びに固定 */
+.project-card-actions-row{
+ display:flex!important;
+ flex-direction:column!important;
+ align-items:flex-start!important;
+ justify-content:flex-start!important;
+ flex-wrap:nowrap!important;
+ gap:10px!important;
+}
+.project-card-left-actions{
+ display:flex!important;
+ flex-direction:row!important;
+ flex-wrap:nowrap!important;
+ align-items:center!important;
+ gap:6px!important;
+ min-width:0!important;
+}
+.project-card-left-actions button{
+ flex:0 1 auto!important;
+ min-width:0!important;
+ white-space:nowrap!important;
+ padding:9px 10px!important;
+ font-size:13px!important;
+}
+.project-card-status-actions{
+ display:flex!important;
+ flex-direction:column!important;
+ align-items:flex-start!important;
+ flex-wrap:nowrap!important;
+ gap:9px!important;
+ margin:0!important;
+}
+.project-card-status-actions button{flex:0 1 auto!important}
+.project-card-status-actions .danger{margin-top:0!important}
 </style></head>
 <body>
-<header><div class="header-inner"><h1>工事管理アプリ</h1><div class="header-actions"><span class="build-version">開発版 v273</span><a class="home-button" href="./" aria-label="ホームに戻る">← ホームに戻る</a></div></div></header>
+<header><div class="header-inner"><h1>工事管理アプリ</h1><div class="header-actions"><span class="build-version">開発版 v274</span><a class="home-button" href="./" aria-label="ホームに戻る">← ホームに戻る</a></div></div></header>
 <main>
 <section id="syncDiagnostics" class="panel hidden" style="border-color:#8aa9bf;background:#f8fbfd"><h2>同期診断</h2><div id="syncDiagnosticsContent" class="small">クラウド情報を確認しています…</div><div class="actions" style="margin-top:12px"><button type="button" class="secondary" id="manualFieldSyncButton">今すぐクラウド同期</button><button type="button" class="secondary" id="compareFieldDataButton" style="margin-left:8px">端末・クラウドの差分を確認</button><button type="button" class="secondary" id="adoptCloudDatesButton" style="margin-left:8px">クラウドの日付を採用して競合解消</button><button type="button" class="secondary" id="browserCompatibilityButton">この端末・ブラウザを検査</button></div><div id="browserCompatibilityResult" class="small" style="margin-top:12px;white-space:pre-wrap"></div><div id="fieldCompareResult" class="small" style="margin-top:12px;white-space:pre-wrap"></div></section>
 <section id="register" class="page hidden">
