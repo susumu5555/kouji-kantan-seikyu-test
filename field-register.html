@@ -364,6 +364,19 @@ function nextProjectManagementNo(projects,createdAt=new Date().toISOString()){
  const max=(projects||[]).reduce((n,p)=>{const prefix=dateKey+'-';const value=String(p.managementNo||'');const suffix=value.startsWith(prefix)?Number(value.slice(prefix.length)):0;return Number.isFinite(suffix)?Math.max(n,suffix):n;},0);
  return dateKey+'-'+(max+1);
 }
+function mergeSafeRecordFields(local,remote){
+ if(!local||typeof local!=='object'||!remote||typeof remote!=='object')return null;
+ const merged={...remote},fields=new Set([...Object.keys(local),...Object.keys(remote)]);
+ const empty=value=>value===undefined||value===null||value==='';
+ for(const field of fields){
+  const left=local[field],right=remote[field];
+  if(sameFieldValue(left,right))continue;
+  if(empty(left)&&!empty(right))continue;
+  if(!empty(left)&&empty(right)){merged[field]=left;continue;}
+  return null;
+ }
+ return merged;
+}
 function rebaseFieldChanges(base,local,remote){
  const merged={...remote},conflicts=[];
  const collectionKeys=['projects','visits','dimensions','schedules','pdfs'];
@@ -404,10 +417,9 @@ function rebaseFieldChanges(base,local,remote){
     const remoteChanged=!sameFieldValue(r[field],b[field]);
     if(localChanged&&remoteChanged&&!sameFieldValue(l[field],r[field])){
      const empty=v=>v===undefined||v===null||v==='';
-     if(keyName==='projects'&&['completed','completedDate','completedAt'].includes(field)&&(empty(l[field])||empty(r[field]))){
-      const value=empty(l[field])?r[field]:l[field];
-      if(value===undefined)delete next[field];else next[field]=value;
-     }else conflicts.push(keyName+'/'+id+'/'+field);
+     if(empty(l[field])&&!empty(r[field])){continue;}
+     else if(!empty(l[field])&&empty(r[field])){next[field]=l[field];}
+     else conflicts.push(keyName+'/'+id+'/'+field);
     }else if(localChanged){
      if(l[field]===undefined)delete next[field];else next[field]=l[field];
     }
@@ -556,7 +568,7 @@ async function mergeFieldDataSafely(){
    for(const item of a){
     if(!item||item.id==null)throw Error(k+'にIDのないデータがあるため停止しました');
     const id=String(item.id),old=map.get(id);
-    if(old&&!sameFieldValue(old,item)){const safe=k==='projects'?mergeSafeProjectCompletion(item,old):null;if(safe)map.set(id,safe);else conflicts.push(k+'/'+id);}
+    if(old&&!sameFieldValue(old,item)){const safe=mergeSafeRecordFields(item,old);if(safe)map.set(id,safe);else conflicts.push(k+'/'+id);}
     else if(!old)map.set(id,item);
    }
    merged[k]=Array.from(map.values());
@@ -731,7 +743,7 @@ async function initializeFieldCloud(){
      if(!item||item.id==null){conflicts.push(name+'（IDなし）');continue;}
      const id=String(item.id),existing=byId.get(id);
      if(!existing){byId.set(id,item);rows.push(item);localOnly[name]=(localOnly[name]||0)+1;}
-     else if(!sameFieldValue(item,existing)){const safe=name==='projects'?mergeSafeProjectCompletion(item,existing):null;if(safe){byId.set(id,safe);const pos=rows.findIndex(x=>x&&String(x.id)===id);if(pos>=0)rows[pos]=safe;}else conflicts.push(name+'/'+id);}
+     else if(!sameFieldValue(item,existing)){const safe=mergeSafeRecordFields(item,existing);if(safe){byId.set(id,safe);const pos=rows.findIndex(x=>x&&String(x.id)===id);if(pos>=0)rows[pos]=safe;}else conflicts.push(name+'/'+id);}
     }
     merged[name]=rows;
    }
