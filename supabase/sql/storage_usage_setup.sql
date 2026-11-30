@@ -50,6 +50,7 @@ as $$
       and exists (
         select 1 from public.team_members
         where user_id = auth.uid()
+          and is_active = true
       )
   ),
   projects as (
