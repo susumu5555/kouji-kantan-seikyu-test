@@ -69,7 +69,13 @@ document.getElementById('combinedBackupButton').onclick=()=>{
  frame.style.cssText='position:fixed;width:1px;height:1px;left:-10px;bottom:0;border:0;opacity:0;pointer-events:none';
  frame.src='./field-register.html?page=cases&combinedBackup=1';document.body.appendChild(frame);
  button.disabled=true;status.textContent='現場情報・写真PDF・見積請求データを1つのZIPにまとめています…';
- const finish=async event=>{if(event.origin!==location.origin||event.data?.type!=='kouji-combined-backup-result')return;window.removeEventListener('message',finish);frame.remove();button.disabled=false;if(event.data.ok){status.textContent='統合バックアップを作成しました。ダウンロードフォルダを確認してください。';return;}status.textContent='バックアップ失敗：'+(event.data.message||'詳細不明')+' ／ 写真PDFを個別診断しています…';try{latestPdfDiagnostic=await runPdfCleanupFrame('pdfBackupDiagnose','1','kouji-pdf-backup-diagnose');renderPdfDiagnostic(latestPdfDiagnostic);status.textContent='バックアップ失敗の原因を個別診断しました。下の一覧でファイル別の状態を確認してください。'+(event.data.message?'\nバックアップ時のエラー：'+event.data.message:'');}catch(error){status.textContent='バックアップ失敗：'+(event.data.message||'詳細不明')+'\n個別診断も実行できませんでした：'+(error.message||error);}};
+ const finish=async event=>{if(event.origin!==location.origin||event.data?.type!=='kouji-combined-backup-result')return;window.removeEventListener('message',finish);frame.remove();button.disabled=false;if(event.data.ok){status.textContent='統合バックアップを作成しました。ダウンロードフォルダを確認してください。';return;}const message=event.data.message||'詳細不明';
+ if(message.includes('現場データの同期状態を確認できません')){
+  status.textContent='バックアップ停止：現場データの同期が未確定です。写真PDFの診断は後回しにしました。\\n'+message+'\\n下の「同期エラーが発生したとき」を開き、同期診断を確認してください。';return;
+ }
+ status.textContent='バックアップ失敗：'+message+' ／ 写真PDFを個別診断しています…';
+ try{latestPdfDiagnostic=await runPdfCleanupFrame('pdfBackupDiagnose','1','kouji-pdf-backup-diagnose');renderPdfDiagnostic(latestPdfDiagnostic);status.textContent='バックアップ失敗の原因を個別診断しました。下の一覧でファイル別の状態を確認してください。\\nバックアップ時のエラー：'+message;}
+ catch(error){status.textContent='バックアップ失敗：'+message+'\\n個別診断も実行できませんでした：'+(error.message||error);}};
  window.addEventListener('message',finish);
  setTimeout(()=>{window.removeEventListener('message',finish);if(frame.isConnected){frame.remove();button.disabled=false;status.textContent='バックアップ処理が時間内に完了しませんでした。もう一度お試しください。';}},300000);
 };
