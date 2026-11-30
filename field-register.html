@@ -1273,11 +1273,11 @@ document.getElementById('fieldRestoreFile')?.addEventListener('change',async eve
   if(!confirm('【差分選択復元】選択した差分 '+selection.selectedCount+'件を取り込みます。現在だけにあるデータは保持し、削除は行いません。\\n\\n復元後：現場 '+counts.projects+'件／訪問 '+counts.visits+'件／寸法 '+counts.dimensions+'件／予定 '+counts.schedules+'件／写真PDF '+counts.pdfs+'件／PDF実ファイル '+selectedPdfFiles.length+'件\\n\\n実行しますか？'))return;
   localRestoreSnapshot={data:cloneFieldData(db),raw:localStorage.getItem(key),revision:localStorage.getItem('koujiFieldCloudRevision_v1'),base:localStorage.getItem(FIELD_BASE_KEY),restoreEpoch:localStorage.getItem('koujiFieldRestoreEpoch_v1'),pending:localStorage.getItem(FIELD_PENDING_KEY),firstSync:localStorage.getItem(FIELD_FIRST_SYNC_OK_KEY),invoiceRaw:localStorage.getItem('koujiAppData'),invoiceRevision:localStorage.getItem('koujiInvoiceCloudRevision_v1'),invoiceBase:localStorage.getItem('koujiInvoiceCloudBase_v1')};
   for(const oldMeta of(localRestoreSnapshot.data.pdfs||[])){const oldRecord=await getPdfRecord(oldMeta.id);if(oldRecord?.blob)localPdfSnapshot.push(oldRecord);}
+  fieldSyncTimers.forEach(clearTimeout);fieldSyncTimers=[];fieldSyncWindowStarted=false;await fieldCloudQueue.catch(()=>{});
   if(isCombined&&selection.invoiceChanged){const invoiceSave=await cloud.client.rpc('save_shared_document',{p_document_key:'invoice_data',p_payload:invoiceSelected,p_expected_revision:invoiceRollback.revision});if(invoiceSave.error)throw invoiceSave.error;const invoiceRow=Array.isArray(invoiceSave.data)?invoiceSave.data[0]:invoiceSave.data;if(!invoiceRow?.revision)throw Error('見積・請求データの保存結果を確認できません');invoiceRollback.savedRevision=Number(invoiceRow.revision);localInvoiceChanged=true;localStorage.setItem('koujiAppData',JSON.stringify(invoiceSelected));localStorage.setItem('koujiInvoiceCloudRevision_v1',String(invoiceRollback.savedRevision));localStorage.setItem('koujiInvoiceCloudBase_v1',JSON.stringify(invoiceSelected));}
 
   status.textContent='写真PDFをクラウドに復元中です。画面を閉じないでください。';
-  fieldSyncTimers.forEach(clearTimeout);fieldSyncTimers=[];fieldSyncWindowStarted=false;
-  await fieldCloudQueue.catch(()=>{});
+
   const restoredBlobs=[];
   for(const entry of selectedPdfFiles){
    if(!entry?.id||!(entry.blob instanceof Blob))throw Error('写真PDF実ファイルの形式が不正です');
