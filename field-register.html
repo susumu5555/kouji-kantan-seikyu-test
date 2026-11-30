@@ -967,7 +967,7 @@ async function createStoredZip(entries){
   const central=new Uint8Array(46+name.length),cv=new DataView(central.buffer);zipU32(cv,0,0x02014b50);zipU16(cv,4,20);zipU16(cv,6,20);zipU16(cv,8,0x0800);zipU16(cv,10,0);zipU16(cv,12,dt.time);zipU16(cv,14,dt.date);zipU32(cv,16,crc);zipU32(cv,20,size);zipU32(cv,24,size);zipU16(cv,28,name.length);zipU16(cv,30,0);zipU16(cv,32,0);zipU16(cv,34,0);zipU16(cv,36,0);zipU32(cv,38,0);zipU32(cv,42,offset);central.set(name,46);centrals.push(central);
   offset+=local.length+size;if(offset>1024*1024*1024)throw Error('バックアップが1GBを超えました。写真PDFを整理してから再度作成してください。');
  }
- const centralOffset=offset,centralSize=centrals.reduce((n,x)=>n+x.length,0);if(entries.length>65535||centralOffset+centralSize>0xffffffff)throw Error('ZIP形式の上限を超えています');
+ const centralOffset=offset,centralSize=centrals.reduce((n,x)=>n+x.length,0);if(entries.length>65535||centralOffset+centralSize>0xffffffff)throw Error('ZIP形式の上限を超えています');if(centralOffset+centralSize+22>1024*1024*1024)throw Error('バックアップが1GBを超えました。写真PDFを整理してから再度作成してください。');
  const end=new Uint8Array(22),ev=new DataView(end.buffer);zipU32(ev,0,0x06054b50);zipU16(ev,4,0);zipU16(ev,6,0);zipU16(ev,8,entries.length);zipU16(ev,10,entries.length);zipU32(ev,12,centralSize);zipU32(ev,16,centralOffset);zipU16(ev,20,0);return new Blob([...locals,...centrals,end],{type:'application/zip'});
 }
 async function readStoredZip(file){
@@ -1002,7 +1002,7 @@ async function readStoredZip(file){
  if(p>centralOffset+centralSize)throw Error('ZIPのファイル一覧の長さが不正です');
  return files;
 }
-async function parseFieldBackupFile(file){if(!String(file.name||'').toLowerCase().endsWith('.zip'))return JSON.parse(await file.text());const files=await readStoredZip(file),raw=files.get('data.json');if(!raw)throw Error('ZIP内にdata.jsonがありません');const parsed=JSON.parse(new TextDecoder().decode(raw));if(!['kouji-field-backup','kouji-combined-backup'].includes(parsed?.format))throw Error('工事管理アプリのZIPバックアップではありません');const pdfFiles=[],pdfMetadata=parsed.format==='kouji-combined-backup'?parsed.data?.fieldData?.pdfs:parsed.data?.pdfs;for(const meta of(Array.isArray(pdfMetadata)?pdfMetadata:[])){const bytes=files.get('pdfs/'+meta.id+'.pdf');if(!bytes)continue;pdfFiles.push({id:meta.id,fileName:meta.fileName||'現場写真.pdf',mimeType:'application/pdf',base64:await blobToBase64(new Blob([bytes],{type:'application/pdf'}))});}return{...parsed,pdfFiles};}
+async function parseFieldBackupFile(file){if(!String(file.name||'').toLowerCase().endsWith('.zip'))return JSON.parse(await file.text());const files=await readStoredZip(file),raw=files.get('data.json');if(!raw)throw Error('ZIP内にdata.jsonがありません');const parsed=JSON.parse(new TextDecoder().decode(raw));if(!['kouji-field-backup','kouji-combined-backup'].includes(parsed?.format))throw Error('工事管理アプリのZIPバックアップではありません');const allowed=parsed.format==='kouji-combined-backup'?[1,2]:[1,2,3];if(!allowed.includes(Number(parsed.version)))throw Error('このバックアップ形式のバージョンには対応していません：'+String(parsed.version));const pdfFiles=[],pdfMetadata=parsed.format==='kouji-combined-backup'?parsed.data?.fieldData?.pdfs:parsed.data?.pdfs;for(const meta of(Array.isArray(pdfMetadata)?pdfMetadata:[])){if(!meta||typeof meta.id!=='string'||!meta.id)throw Error('写真PDFの管理情報に不正なIDがあります');const bytes=files.get('pdfs/'+meta.id+'.pdf');if(!bytes)continue;pdfFiles.push({id:meta.id,fileName:meta.fileName||'現場写真.pdf',mimeType:'application/pdf',base64:await blobToBase64(new Blob([bytes],{type:'application/pdf'}))});}return{...parsed,pdfFiles};}
 async function downloadCombinedBackup(){
  const status=document.getElementById('fieldBackupStatus');
  try{
@@ -1092,16 +1092,10 @@ document.getElementById('fieldRestoreFile')?.addEventListener('change',async eve
    if(uploadError)throw uploadError;
    uploadedPdfPaths.push(storagePath);meta.storagePath=storagePath;restoredBlobs.push({id:meta.id,projectId:meta.projectId,fileName:meta.fileName||entry.fileName,blob,size:blob.size});
   }
-  let saved=false,lastError=null;
-  for(let attempt=0;attempt<8;attempt++){
-   const latest=await cloud.client.from('shared_documents').select('revision').eq('document_key','field_data').maybeSingle();
-   if(latest.error)throw latest.error;if(!latest.data)throw Error('クラウド上の現場データが見つかりません');
-   const {data:result,error}=await cloud.client.rpc('save_shared_document',{p_document_key:'field_data',p_payload:restored,p_expected_revision:Number(latest.data.revision)});
-   if(!error){const row=Array.isArray(result)?result[0]:result;if(!row?.revision)throw Error('クラウドの保存結果を確認できません');fieldCloudRevision=Number(row.revision);fieldRollback.savedRevision=fieldCloudRevision;fieldRestoreSaved=true;saved=true;break;}
-   lastError=error;if(!String(error.message||error).includes('revision_conflict'))throw error;
-   await new Promise(resolve=>setTimeout(resolve,Math.min(350*Math.pow(2,attempt),3000)));
-  }
-  if(!saved)throw lastError||Error('他端末の更新が続いているため完全復元できませんでした');
+  const {data:result,error:fieldSaveError}=await cloud.client.rpc('save_shared_document',{p_document_key:'field_data',p_payload:restored,p_expected_revision:fieldRollback.revision});
+  if(fieldSaveError){if(String(fieldSaveError.message||fieldSaveError).includes('revision_conflict'))throw Error('復元準備中に別端末で現場データが更新されました。新しいデータを上書きしないよう復元を中止しました。もう一度バックアップと現在のデータを確認してください。');throw fieldSaveError;}
+  const fieldRow=Array.isArray(result)?result[0]:result;if(!fieldRow?.revision)throw Error('クラウドの現場データ保存結果を確認できません');
+  fieldCloudRevision=Number(fieldRow.revision);fieldRollback.savedRevision=fieldCloudRevision;fieldRestoreSaved=true;
   {
    const pdfDb=await openPdfDb();
    await new Promise((resolve,reject)=>{
