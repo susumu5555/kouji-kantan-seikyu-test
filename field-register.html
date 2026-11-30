@@ -897,6 +897,33 @@ async function diagnoseBackupPdfFiles(){
  }
  return{total:results.length,results,checkedAt:new Date().toISOString()};
 }
+async function autoRepairMissingPdfsFromCloud(){
+ const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('クラウド認証を確認できません。自動復旧は行っていません。');
+ const inventory=await scanCloudPdfInventory(cloud);if(inventory.errors?.length)throw Error('クラウド内の全ファイル一覧を完全に取得できません。安全のため自動復旧を中止しました。');
+ const repaired=[],ambiguous=[],unmatched=[];
+ for(const meta of (db.pdfs||[])){
+  const local=await getPdfRecord(meta.id);if(await pdfBlobIsUsable(local?.blob))continue;
+  const expected=String(meta.fileName||local?.fileName||'').trim();
+  if(!expected){unmatched.push({id:meta.id,reason:'元のPDFファイル名がありません'});continue;}
+  const folder=String(cloud.user.id)+'/'+String(meta.projectId||'');
+  const exact=inventory.objects.filter(x=>{
+   const names=[x.name,x.metadata?.fileName,x.metadata?.originalName,x.metadata?.original_name].map(v=>String(v||'').trim());
+   return names.includes(expected);
+  });
+  const sameFolder=exact.filter(x=>x.folder===folder);
+  const matches=sameFolder.length?sameFolder:exact;
+  if(matches.length!==1){(matches.length?ambiguous:unmatched).push({id:meta.id,fileName:expected,candidates:matches.map(x=>x.path),reason:matches.length?'同じ名前の候補が複数あります':'ファイル名が完全一致する候補がありません'});continue;}
+  const candidate=matches[0];
+  const downloaded=await cloud.client.storage.from('field-pdfs').download(candidate.path);
+  if(downloaded.error||!downloaded.data)throw Error('候補PDFの取得に失敗しました：'+candidate.path+'／'+(downloaded.error?.message||'実体なし'));
+  if(!await pdfBlobIsUsable(downloaded.data)){unmatched.push({id:meta.id,fileName:expected,path:candidate.path,reason:'候補のPDFヘッダーが正常ではありません'});continue;}
+  await savePdfBlob({id:meta.id,projectId:meta.projectId,fileName:expected,blob:downloaded.data,size:downloaded.data.size});
+  const oldPath=meta.storagePath||'';meta.storagePath=candidate.path;
+  try{await save();}catch(error){meta.storagePath=oldPath;throw Error(expected+'の端末保存後、管理情報の同期に失敗しました：'+(error.message||error));}
+  repaired.push({id:meta.id,fileName:expected,path:candidate.path,size:downloaded.data.size});
+ }
+ return{total:(db.pdfs||[]).length,repaired,ambiguous,unmatched,checkedAt:new Date().toISOString()};
+}
 async function scanUnusablePdfMetadata(){
  const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('クラウド認証を確認できません。削除対象の検査は行っていません。');
  const unusable=[],repaired=[];
@@ -1955,6 +1982,9 @@ async function takeRestoreTransferFile(){
  }
  if(backupParams.get('pdfBackupRepair')){
   const result=await repairBackupPdfFromCloud(backupParams.get('pdfBackupRepair'));window.parent.postMessage({type:'kouji-pdf-backup-repair',ok:true,result},location.origin);return;
+ }
+ if(backupParams.get('pdfBackupAutoRepair')==='1'){
+  const result=await autoRepairMissingPdfsFromCloud();window.parent.postMessage({type:'kouji-pdf-backup-auto-repair',ok:true,result},location.origin);return;
  }
  if(backupParams.get('pdfBackupDiagnose')==='1'){
   const result=await diagnoseBackupPdfFiles();window.parent.postMessage({type:'kouji-pdf-backup-diagnose',ok:true,result},location.origin);return;
