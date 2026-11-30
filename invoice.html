@@ -195,7 +195,7 @@ async function initializeInvoiceCloud(){
   const cleanupKeys=[];
   for(let i=0;i<localStorage.length;i++){
    const k=localStorage.key(i);
-   if(k&&(k==='koujiAppData_preCloud_v1'||k.startsWith('koujiAppData_revisionConflictBackup_v1_')))cleanupKeys.push(k);
+   if(k&&(k==='koujiAppData_preCloud_v1'||k==='koujiAppDataEncrypted'||k==='koujiBackupPasswordConfig'||k.startsWith('koujiAppData_revisionConflictBackup_v1_')))cleanupKeys.push(k);
   }
   cleanupKeys.forEach(k=>localStorage.removeItem(k));
   invoiceCloudRevision=cloudRevision;
@@ -244,7 +244,7 @@ async function checkRemoteInvoiceUpdates(source='定期確認'){
    const cleanupKeys=[];
    for(let i=0;i<localStorage.length;i++){
     const k=localStorage.key(i);
-    if(k&&(k==='koujiAppData_preCloud_v1'||k.startsWith('koujiAppData_revisionConflictBackup_v1_')))cleanupKeys.push(k);
+    if(k&&(k==='koujiAppData_preCloud_v1'||k==='koujiAppDataEncrypted'||k==='koujiBackupPasswordConfig'||k.startsWith('koujiAppData_revisionConflictBackup_v1_')))cleanupKeys.push(k);
    }
    cleanupKeys.forEach(k=>localStorage.removeItem(k));
    invoiceCloudRevision=remoteRevision;
@@ -557,7 +557,35 @@ function applyProjectEstimatePrefill(){
  }catch(error){console.warn('現場情報の形式を確認できません',error);}
 }
 async function finishStartup(){await initializeInvoiceCloud();loadSettings();renderCatalog();renderCart();renderCorporations();renderManage();renderHistory();applyProjectEstimatePrefill();if(invoiceCloudReady)startInvoiceRealtimeUpdates();if(invoiceCloudConflict){const box=$('invoiceSyncWarning');$('invoiceSyncWarningText').textContent='端末 revision '+invoiceCloudConflict.localRevision+' ／ クラウド revision '+invoiceCloudConflict.cloudRevision+'。クラウドへの自動書き込みは停止しています。この端末での変更は他の端末へ同期されません。削除・更新を続けず、共有設定の同期診断で管理者が両方のデータを確認してください。端末データとクラウドデータの退避コピーを保存しています。';box.classList.remove('hidden');}}
+async function discardLegacyEncryptedBackupAfterRemoteReset(){
+ try{
+  const cloud=await window.KoujiCloudReady;
+  if(!cloud?.ready)return false;
+  const {data:doc,error}=await cloud.client.from('shared_documents').select('payload').eq('document_key','invoice_data').maybeSingle();
+  if(error||!doc?.payload)return false;
+  const cloudEpoch=String(doc.payload.__restoreEpoch||'');
+  const localEpoch=String(localStorage.getItem('koujiInvoiceRestoreEpoch_v1')||'');
+  if(!cloudEpoch||cloudEpoch===localEpoch)return false;
+  // Do not show a legacy-encryption migration screen for data the admin has already reset.
+  localStorage.removeItem('koujiAppDataEncrypted');
+  localStorage.removeItem('koujiBackupPasswordConfig');
+  localStorage.removeItem('koujiAppData');
+  localStorage.removeItem('koujiAppData_preCloud_v1');
+  const oldCopies=[];
+  for(let i=0;i<localStorage.length;i++){
+   const k=localStorage.key(i);
+   if(k&&k.startsWith('koujiAppData_revisionConflictBackup_v1_'))oldCopies.push(k);
+  }
+  oldCopies.forEach(k=>localStorage.removeItem(k));
+  await finishStartup();
+  return true;
+ }catch(error){
+  console.warn('Could not preflight legacy invoice data reset',error);
+  return false;
+ }
+}
 async function startPasswordlessApp(){
+ if(await discardLegacyEncryptedBackupAfterRemoteReset())return;
  const encrypted=localStorage.getItem('koujiAppDataEncrypted');
  if(encrypted){
   $('migrationScreen').style.display='flex';
