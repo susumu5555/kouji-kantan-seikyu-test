@@ -1551,7 +1551,7 @@ async function renderDatabaseUsage(){
  finally{databaseUsageBusy=false;}
 }
 
-function render(){const title=document.getElementById('casesTitle');if(title)title.textContent=projectListMode==='completed'?'工事完了履歴':'未完了現場';try{renderProjects()}catch(e){console.error('現場一覧の描画エラー',e);const list=document.getElementById('projectList');if(list)list.innerHTML='<div class="empty">現場一覧の表示に失敗しました。データは削除されていません。画面を再読み込みしてください。</div>';}try{fillProjectSelects();renderSelectedProject();renderDimensions();renderSchedules();renderProjectPdfs()}catch(e){console.error('現場詳細の描画エラー',e);}if(document.getElementById('storage')&&!document.getElementById('storage').classList.contains('hidden'))renderStorageUsage()}
+function render(){const title=document.getElementById('casesTitle');if(title)title.textContent=projectListMode==='completed'?'工事完了履歴':'未完了現場';try{renderProjects()}catch(e){console.error('現場一覧の描画エラー',e);const list=document.getElementById('projectList');if(list)list.innerHTML='<div class="empty">現場一覧の表示に失敗しました。データは削除されていません。画面を再読み込みしてください。</div>';}try{fillProjectSelects();renderSelectedProject();renderDimensions();renderSchedules();renderProjectPdfs()}catch(e){console.error('現場詳細の描画エラー',e);}if(document.getElementById('storage')&&!document.getElementById('storage').classList.contains('hidden')){renderStorageUsage();renderDatabaseUsage()}}
 
 const PHOTO_MAKER_ORIGIN='https://susumu5555.github.io';
 const PHOTO_MAKER_URL=PHOTO_MAKER_ORIGIN+'/photo-pdf-app/';
