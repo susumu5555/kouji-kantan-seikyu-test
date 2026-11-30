@@ -338,7 +338,7 @@ function formatAdminBulkClearPreview(x){
   '',
   '残すもの：ログインアカウント／チームメンバー／会社情報・税率などの基本設定／標準工事項目 '+x.preservedBuiltinItems+'件',
   '確認したクラウドrevision：現場 '+x.fieldRevision+'／見積請求 '+x.invoiceRevision
- ].join('\\n');
+ ].join('\n');
 }
 async function clearCurrentBrowserRegisteredCopies(){
  const remove=[];
@@ -408,8 +408,8 @@ $('adminBulkClearExecuteButton').onclick=async()=>{
   const fresh=await readAdminBulkClearPreview();
   $('adminBulkClearPreview').textContent=formatAdminBulkClearPreview(fresh);
   const typed=prompt(
-   '【取り消せない一括削除】\\n'+formatAdminBulkClearPreview(fresh)+
-   '\\n\\nバックアップを保存済みで、上記データをすべて削除する場合は「削除」と入力してください。'
+   '【取り消せない一括削除】\n'+formatAdminBulkClearPreview(fresh)+
+   '\n\nバックアップを保存済みで、上記データをすべて削除する場合は「削除」と入力してください。'
   );
   if(typed!=='削除'){
    $('adminBulkClearStatus').textContent='確認語が一致しないため、削除を中止しました。';
@@ -443,7 +443,7 @@ $('adminBulkClearExecuteButton').onclick=async()=>{
   const suffix=dbResetDone
    ?'登録データの初期化は完了しています。写真PDFの残りは、再度「削除対象を確認」して実行できます。'
    :'登録データは変更されていません。';
-  $('adminBulkClearStatus').textContent='処理を完了できませんでした：'+(error.message||error)+'\\n'+suffix+'\\nクラウドPDF削除済み '+deletedFiles+' / '+totalFiles+'件';
+  $('adminBulkClearStatus').textContent='処理を完了できませんでした：'+(error.message||error)+'\n'+suffix+'\nクラウドPDF削除済み '+deletedFiles+' / '+totalFiles+'件';
   adminBulkClearPreview=null;$('adminBulkClearExecuteButton').disabled=true;
  }finally{
   adminBulkClearBusy=false;$('adminBulkClearPreviewButton').disabled=false;
