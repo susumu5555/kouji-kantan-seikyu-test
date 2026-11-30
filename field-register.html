@@ -155,6 +155,67 @@ body:has(#schedule:not(.hidden)) header .header-inner{max-width:none}
 .undecided-project-empty{font-size:13px;color:#53675b}
 @media(max-width:560px){.undecided-projects-panel{padding:10px}.undecided-project-card{align-items:flex-start;flex-direction:column}.undecided-project-card button{width:100%}}
 .ledger-schedule-edit{margin:18px 0 16px;padding:14px;border:1px solid #d5e0e8;border-radius:11px;background:#f7fafc}.ledger-schedule-edit h3{margin:0 0 10px;font-size:15px;color:#173f59}.ledger-schedule-edit .schedule-date-time{margin-top:0}.ledger-schedule-edit input[type=date],.ledger-schedule-edit input[type=time]{width:100%}
+/* 日付タップ時の予定ポップアップ */
+.schedule-modal-overlay{
+ display:none;position:fixed;inset:0;z-index:10000;
+ align-items:center;justify-content:center;padding:20px;
+ background:rgba(16,31,48,.58);backdrop-filter:blur(3px);
+}
+.schedule-modal-overlay.is-open{display:flex}
+.schedule-modal-dialog{
+ width:min(700px,100%);max-height:min(86vh,820px);overflow:hidden;
+ display:flex;flex-direction:column;background:#fff;border:1px solid #d5e1eb;
+ border-radius:20px;box-shadow:0 22px 70px rgba(0,0,0,.28);
+}
+.schedule-modal-header{
+ display:flex;align-items:center;justify-content:space-between;gap:14px;
+ padding:17px 22px;background:#1558a6;color:#fff;
+}
+.schedule-modal-header h2{margin:0;font-size:clamp(17px,2.2vw,23px);line-height:1.4}
+.schedule-modal-x{
+ flex:0 0 42px;width:42px;height:42px;padding:0;border:1px solid #ffffff8c;
+ border-radius:10px;background:#ffffff18;color:#fff;font-size:30px;line-height:1;cursor:pointer;
+}
+.schedule-modal-caption{margin:15px 22px 0;color:#617184;font-size:13px}
+.schedule-modal-list{padding:14px 22px 20px;overflow:auto;overscroll-behavior:contain}
+.schedule-modal-event{
+ padding:16px;margin:0 0 12px;border:1px solid #d8e3ed;border-radius:14px;background:#fff;
+}
+.schedule-modal-event:last-child{margin-bottom:0}
+.schedule-modal-event-top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.schedule-modal-event-title{font-size:17px;font-weight:850;color:#1b2b3d;overflow-wrap:anywhere}
+.schedule-modal-event-meta{margin-top:9px;color:#536579;font-size:13px;line-height:1.65}
+.schedule-modal-event-content{
+ margin-top:10px;padding:11px 13px;border-radius:9px;background:#f1f5f8;
+ color:#33485b;font-size:14px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;
+}
+.schedule-modal-event .event-type{flex:0 0 auto}
+.schedule-modal-open-ledger{
+ display:flex!important;align-items:center!important;justify-content:center!important;
+ width:100%!important;min-height:60px!important;margin-top:14px!important;padding:15px 20px!important;
+ background:#1558a6!important;color:#fff!important;border:2px solid #0e4d94!important;
+ border-radius:12px!important;font-size:17px!important;font-weight:850!important;
+ box-shadow:0 4px 0 #0a3d76!important;
+}
+.schedule-modal-open-ledger:hover{background:#0e4b91!important}
+.schedule-modal-open-ledger:disabled{opacity:.55;cursor:not-allowed;box-shadow:none!important}
+.schedule-modal-footer{padding:0 22px 20px;display:flex;justify-content:flex-end}
+.schedule-modal-close{min-width:150px;min-height:48px;font-size:15px;font-weight:800}
+@media(max-width:600px){
+ .schedule-modal-overlay{align-items:flex-end;padding:0}
+ .schedule-modal-dialog{
+  width:100%;max-height:88vh;border-radius:20px 20px 0 0;
+  padding-bottom:env(safe-area-inset-bottom);
+ }
+ .schedule-modal-header{padding:15px 16px}
+ .schedule-modal-caption{margin:12px 16px 0}
+ .schedule-modal-list{padding:12px 16px 16px}
+ .schedule-modal-event{padding:14px}
+ .schedule-modal-event-title{font-size:16px}
+ .schedule-modal-open-ledger{min-height:62px!important;font-size:17px!important}
+ .schedule-modal-footer{padding:0 16px 16px}
+ .schedule-modal-close{width:100%}
+}
 .selected-day-event-actions{display:flex;justify-content:flex-end;margin-top:12px}
 .selected-day-event-actions button{
  min-width:190px;min-height:54px;padding:14px 24px;
@@ -416,9 +477,18 @@ body:has(#schedule:not(.hidden)) header .header-inner{max-width:none}
 <div class="calendar-grid" id="calendarGrid"></div>
 
 </div>
-<div class="panel">
-<h3 class="day-heading" id="selectedDateHeading">選択日の予定</h3>
-<div id="selectedDayEvents"></div>
+<div id="scheduleEventModal" class="schedule-modal-overlay" aria-hidden="true">
+ <section class="schedule-modal-dialog" role="dialog" aria-modal="true" aria-labelledby="scheduleEventModalTitle" tabindex="-1">
+  <div class="schedule-modal-header">
+   <h2 id="scheduleEventModalTitle">選択日の予定</h2>
+   <button type="button" class="schedule-modal-x" id="scheduleEventModalX" aria-label="閉じる">×</button>
+  </div>
+  <p class="schedule-modal-caption">この日の予定をすべて表示しています。</p>
+  <div id="scheduleEventModalList" class="schedule-modal-list"></div>
+  <div class="schedule-modal-footer">
+   <button type="button" class="secondary schedule-modal-close" id="scheduleEventModalClose">閉じる</button>
+  </div>
+ </section>
 </div>
 
 </section>
@@ -1854,15 +1924,64 @@ function renderCalendar(){
   html+='<button type="button" class="'+classes.join(' ')+'" data-calendar-date="'+keyDate+'"><span class="daynum">'+d.getDate()+'</span>'+chips+more+'</button>';
  }
  $('calendarGrid').innerHTML=html;
- $('calendarGrid').querySelectorAll('[data-calendar-date]').forEach(b=>b.onclick=()=>{selectedCalendarDate=b.dataset.calendarDate;const d=new Date(selectedCalendarDate+'T00:00:00');if(d.getMonth()!==calendarMonth.getMonth()||d.getFullYear()!==calendarMonth.getFullYear())calendarMonth=new Date(d.getFullYear(),d.getMonth(),1);renderCalendar();renderSelectedDay();});
+ $('calendarGrid').querySelectorAll('[data-calendar-date]').forEach(b=>b.onclick=()=>{selectedCalendarDate=b.dataset.calendarDate;const d=new Date(selectedCalendarDate+'T00:00:00');if(d.getMonth()!==calendarMonth.getMonth()||d.getFullYear()!==calendarMonth.getFullYear())calendarMonth=new Date(d.getFullYear(),d.getMonth(),1);renderCalendar();renderSelectedDay(true,document.querySelector('[data-calendar-date="'+selectedCalendarDate+'"]'));});
 }
-function renderSelectedDay(){
+let scheduleModalReturnFocus=null;
+let scheduleModalPreviousOverflow='';
+function closeScheduleEventModal(){
+ const modal=$('scheduleEventModal');
+ if(!modal||!modal.classList.contains('is-open'))return;
+ modal.classList.remove('is-open');
+ modal.setAttribute('aria-hidden','true');
+ document.body.style.overflow=scheduleModalPreviousOverflow;
+ const focusTarget=scheduleModalReturnFocus;
+ scheduleModalReturnFocus=null;
+ if(focusTarget?.isConnected){try{focusTarget.focus({preventScroll:true});}catch(_){}}
+}
+function renderSelectedDay(showPopup=false,trigger=null){
+ const modal=$('scheduleEventModal');
+ const list=$('scheduleEventModalList');
+ if(!modal||!list)return;
  const d=new Date(selectedCalendarDate+'T00:00:00');
- $('selectedDateHeading').textContent=d.getFullYear()+'年'+(d.getMonth()+1)+'月'+d.getDate()+'日（'+['日','月','火','水','木','金','土'][d.getDay()]+'）の予定';
+ const heading=d.getFullYear()+'年'+(d.getMonth()+1)+'月'+d.getDate()+'日（'+['日','月','火','水','木','金','土'][d.getDay()]+'）の予定';
  const a=db.schedules.filter(x=>{const from=x.startDate||x.date,to=x.endDate||x.date;return from&&selectedCalendarDate>=from&&selectedCalendarDate<=to;}).sort((x,y)=>(x.time||'').localeCompare(y.time||''));
- $('selectedDayEvents').innerHTML=a.length?a.map(x=>'<div class="item selected-day-event"><div class="itemtop"><strong>'+esc(x.time||'時刻未設定')+'　'+esc(projectName(x.projectId))+'</strong><span class="event-type '+scheduleTypeClass(x.type)+'">'+esc(x.type)+'</span></div><div class="sub">'+esc(x.content||'内容未入力')+'</div><div class="selected-day-event-actions"><button type="button" class="primary open-ledger-primary" data-open-ledger="'+esc(x.projectId)+'" aria-label="この予定の現場台帳を開く">➜ 現場を確認</button></div></div>').join(''):'<div class="empty">この日の予定はありません。</div>';
- $('selectedDayEvents').querySelectorAll('[data-open-ledger]').forEach(button=>button.addEventListener('click',()=>openLedger(button.dataset.openLedger)));
+ if(!showPopup||!a.length){closeScheduleEventModal();return;}
+ $('scheduleEventModalTitle').textContent=heading+'（'+a.length+'件）';
+ list.innerHTML=a.map(x=>{
+  const project=(db.projects||[]).find(p=>p.id===x.projectId);
+  const meta=[project?.customer?'顧客：'+esc(project.customer):'',project?.address?'住所：'+esc(project.address):''].filter(Boolean).join('<br>');
+  const content=esc(x.content||'内容未入力');
+  const canOpen=Boolean(x.projectId&&project);
+  return '<article class="schedule-modal-event">'
+   +'<div class="schedule-modal-event-top"><strong class="schedule-modal-event-title">'+esc(x.time||'時刻未設定')+'　'+esc(projectName(x.projectId))+'</strong><span class="event-type '+scheduleTypeClass(x.type)+'">'+esc(x.type||'予定')+'</span></div>'
+   +(meta?'<div class="schedule-modal-event-meta">'+meta+'</div>':'')
+   +'<div class="schedule-modal-event-content">内容：'+content+'</div>'
+   +'<button type="button" class="primary schedule-modal-open-ledger" data-open-ledger="'+esc(x.projectId||'')+'" '+(canOpen?'':'disabled')+'>'+(canOpen?'➜ 現場を確認':'現場情報がありません')+'</button>'
+   +'</article>';
+ }).join('');
+ list.querySelectorAll('[data-open-ledger]:not(:disabled)').forEach(button=>{
+  button.addEventListener('click',()=>{
+   const id=button.dataset.openLedger;
+   closeScheduleEventModal();
+   if(id)openLedger(id);
+  });
+ });
+ scheduleModalReturnFocus=trigger||document.querySelector('[data-calendar-date="'+selectedCalendarDate+'"]');
+ scheduleModalPreviousOverflow=document.body.style.overflow;
+ document.body.style.overflow='hidden';
+ modal.classList.add('is-open');
+ modal.setAttribute('aria-hidden','false');
+ setTimeout(()=>$('scheduleEventModalX')?.focus({preventScroll:true}),0);
 }
+$('scheduleEventModalX').onclick=closeScheduleEventModal;
+$('scheduleEventModalClose').onclick=closeScheduleEventModal;
+$('scheduleEventModal').addEventListener('click',event=>{
+ if(event.target===$('scheduleEventModal'))closeScheduleEventModal();
+});
+document.addEventListener('keydown',event=>{
+ if(event.key==='Escape'&&$('scheduleEventModal')?.classList.contains('is-open'))closeScheduleEventModal();
+});
+
 $('prevMonth').onclick=()=>{calendarMonth=new Date(calendarMonth.getFullYear(),calendarMonth.getMonth()-1,1);renderCalendar()};
 $('nextMonth').onclick=()=>{calendarMonth=new Date(calendarMonth.getFullYear(),calendarMonth.getMonth()+1,1);renderCalendar()};
 
@@ -1872,7 +1991,7 @@ function renderUndecidedProjects(){
  box.innerHTML='<div class="undecided-projects-title">⚠ 工事日未定・日付未登録の現場 <span class="undecided-projects-count">'+items.length+'</span></div>'+
  (items.length?items.map(p=>'<div class="undecided-project-card"><div class="undecided-project-main"><div class="undecided-project-name">'+esc(p.name||'現場名未登録')+'　<span class="small">'+esc(p.managementNo||'ID未設定')+'</span></div><div class="undecided-project-meta">'+esc(p.customer||'顧客名未登録')+'　'+esc(p.address||'住所未登録')+'<br>担当者：'+esc(p.assignee||'未設定')+'</div><span class="undecided-project-status">'+(p.workDateUndecided?'工事日未定':'工事日未登録・要確認')+'</span></div><button type="button" class="secondary" onclick="openLedger(\''+p.id+'\')">現場を確認</button></div>').join(''):'<div class="undecided-project-empty">工事日が未定の現場はありません。</div>');
 }
-function renderSchedules(){renderUndecidedProjects();renderCalendar();renderSelectedDay()}
+function renderSchedules(){renderUndecidedProjects();renderCalendar();closeScheduleEventModal()}
 function getFieldRecoveryCandidates(){
  const keys=['koujiFieldData_preCloud_v1',...Array.from({length:localStorage.length},(_,i)=>localStorage.key(i)).filter(k=>k&&k.startsWith('koujiFieldData_revisionConflict_'))];
  const sources=[];
