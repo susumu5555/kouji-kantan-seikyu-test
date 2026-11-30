@@ -545,10 +545,12 @@ async function adoptCloudDatesAndResolveConflicts(){
 async function mergeFieldDataSafely(){
  const cloud=await window.KoujiCloudReady;if(!cloud?.ready)throw Error('クラウド認証を確認できません');
  const keys=['projects','visits','dimensions','schedules','pdfs'];
+ const deletedPdfIds=new Set((()=>{try{return JSON.parse(localStorage.getItem('koujiFieldDeletedPdfIds_v1')||'[]').map(String)}catch(e){return[]}})());
  const buildMerge=(local,remote)=>{
   const merged={...remote},conflicts=[];
   for(const k of keys){
-   const a=Array.isArray(local[k])?local[k]:[],b=Array.isArray(remote[k])?remote[k]:[];
+   const a=(Array.isArray(local[k])?local[k]:[]).filter(x=>k!=='pdfs'||!deletedPdfIds.has(String(x?.id)));
+   const b=(Array.isArray(remote[k])?remote[k]:[]).filter(x=>k!=='pdfs'||!deletedPdfIds.has(String(x?.id)));
    const map=new Map(b.filter(x=>x&&x.id!=null).map(x=>[String(x.id),x]));
    for(const item of a){
     if(!item||item.id==null)throw Error(k+'にIDのないデータがあるため停止しました');
@@ -968,11 +970,14 @@ async function deleteUnresolvedPdfTestData(){
  const folders=new Set([...targetProjects].filter(p=>p&&p!=='undefined'&&p!=='null').map(p=>String(cloud.user.id)+'/'+p));
  const orphanPaths=inventory.objects.filter(x=>folders.has(x.folder)&&!referenced.has(x.path)).map(x=>x.path);
  const original=cloneFieldData(db),ids=new Set(targets.map(x=>String(x.id)));
+ let previousDeletedIds=[];try{previousDeletedIds=JSON.parse(localStorage.getItem('koujiFieldDeletedPdfIds_v1')||'[]').map(String)}catch(e){}
+ const deletedIds=new Set([...previousDeletedIds,...ids]);
  db.pdfs=(db.pdfs||[]).filter(x=>!ids.has(String(x.id)));
+ localStorage.setItem('koujiFieldDeletedPdfIds_v1',JSON.stringify([...deletedIds]));
  try{
   await save();
   for(let attempt=0;attempt<6&&localStorage.getItem(FIELD_PENDING_KEY)==='1';attempt++){await syncFieldCloud('テスト用PDFの未判定データ削除');if(localStorage.getItem(FIELD_PENDING_KEY)==='1')await new Promise(resolve=>setTimeout(resolve,700));}
-  if(localStorage.getItem(FIELD_PENDING_KEY)==='1'){db=original;await save();throw Error('管理情報の削除同期を確認できません。クラウドPDF実体は削除していません。');}
+  if(localStorage.getItem(FIELD_PENDING_KEY)==='1'){db=original;localStorage.setItem('koujiFieldDeletedPdfIds_v1',JSON.stringify(previousDeletedIds));await save();throw Error('管理情報の削除同期を確認できません。クラウドPDF実体は削除していません。');}
   for(const item of targets)await removePdfBlobRecord(item.id);
   let removed=[];
   for(let i=0;i<orphanPaths.length;i+=100){
