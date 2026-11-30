@@ -25,8 +25,8 @@
   const $=id=>document.getElementById(id), status=(msg,error=false)=>{const el=$('kouji-auth-status');el.textContent=msg;el.classList.toggle('error',error)};
   let client=null, busy=false, resolveCloudReady;
   window.KoujiCloudReady=new Promise(resolve=>{resolveCloudReady=resolve});
-  function show(){gate.style.display='flex'}
-  function hide(){gate.style.display='none'}
+  function show(){document.documentElement.style.visibility='visible';gate.style.display='flex'}
+  function hide(){gate.style.display='none';document.documentElement.style.visibility='visible'}
   const BUILTIN_CONFIG={url:'https://qprwvdizoforkcccpvzz.supabase.co',key:'sb_publishable_KzduNU1SPwvKWWzKT94yIg_4pQ-wzOh'};
   function getConfig(){return BUILTIN_CONFIG}
   function hasDifferentSavedConfig(){try{const saved=JSON.parse(localStorage.getItem(CONFIG_KEY)||'null');return Boolean(saved?.url&&saved?.key&&(saved.url!==BUILTIN_CONFIG.url||saved.key!==BUILTIN_CONFIG.key))}catch(_){return true}}
