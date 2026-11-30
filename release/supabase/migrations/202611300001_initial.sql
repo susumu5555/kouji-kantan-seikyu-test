@@ -89,7 +89,7 @@ begin
     raise exception 'team_member_required' using errcode = '42501';
   end if;
 
-  if p_document_key not in ('field_data','invoice_data') then
+  if p_document_key is null or p_document_key not in ('field_data','invoice_data') then
     raise exception 'invalid_document_key' using errcode = '22023';
   end if;
   if p_payload is null or jsonb_typeof(p_payload) <> 'object' then
@@ -97,19 +97,19 @@ begin
   end if;
 
   if p_document_key = 'field_data' and (
-    jsonb_typeof(p_payload->'projects') <> 'array' or
-    jsonb_typeof(p_payload->'visits') <> 'array' or
-    jsonb_typeof(p_payload->'dimensions') <> 'array' or
-    jsonb_typeof(p_payload->'schedules') <> 'array' or
-    jsonb_typeof(p_payload->'pdfs') <> 'array'
+    jsonb_typeof(p_payload->'projects') is distinct from 'array' or
+    jsonb_typeof(p_payload->'visits') is distinct from 'array' or
+    jsonb_typeof(p_payload->'dimensions') is distinct from 'array' or
+    jsonb_typeof(p_payload->'schedules') is distinct from 'array' or
+    jsonb_typeof(p_payload->'pdfs') is distinct from 'array'
   ) then
     raise exception 'invalid_field_payload' using errcode = '22023';
   end if;
 
   if p_document_key = 'invoice_data' and (
-    jsonb_typeof(p_payload->'items') <> 'array' or
-    jsonb_typeof(p_payload->'jobs') <> 'array' or
-    jsonb_typeof(p_payload->'settings') <> 'object'
+    jsonb_typeof(p_payload->'items') is distinct from 'array' or
+    jsonb_typeof(p_payload->'jobs') is distinct from 'array' or
+    jsonb_typeof(p_payload->'settings') is distinct from 'object'
   ) then
     raise exception 'invalid_invoice_payload' using errcode = '22023';
   end if;
