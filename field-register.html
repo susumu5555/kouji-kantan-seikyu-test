@@ -973,17 +973,37 @@ async function parseFieldBackupFile(file){if(!String(file.name||'').toLowerCase(
 async function downloadCombinedBackup(){
  const status=document.getElementById('fieldBackupStatus');
  try{
-  if(status)status.textContent='現場データ・写真PDF・見積請求データを確認しています…';
+  if(status)status.textContent='現場・見積請求データの同期状態と写真PDFを確認しています…';
   const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('共有ログインを確認できません。共有設定からログインしてください。');
+  if(!fieldCloudReady)throw Error('現場データの同期状態を確認できません。同期診断で確認してからバックアップしてください。');
+  const {data:fieldDoc,error:fieldError}=await cloud.client.from('shared_documents').select('revision,payload').eq('document_key','field_data').maybeSingle();
+  if(fieldError)throw fieldError;if(!fieldDoc?.payload)throw Error('クラウド上の現場データが見つかりません。');
+  const pendingField=localStorage.getItem(FIELD_PENDING_KEY)==='1';
+  if(Number(fieldDoc.revision)>Number(fieldCloudRevision||0)){
+   if(pendingField)throw Error('別端末の更新と、この端末の未同期変更が重なっています。データを混ぜずに保存するため、同期診断で差分を解消してから再度バックアップしてください。');
+   if(!Array.isArray(fieldDoc.payload.projects)||!Array.isArray(fieldDoc.payload.visits)||!Array.isArray(fieldDoc.payload.dimensions)||!Array.isArray(fieldDoc.payload.schedules))throw Error('最新のクラウド現場データの形式が不正です。');
+   db=cloneFieldData(fieldDoc.payload);if(!Array.isArray(db.pdfs))db.pdfs=[];
+   fieldCloudRevision=Number(fieldDoc.revision);fieldCloudBaseData=cloneFieldData(db);
+   localStorage.setItem(key,JSON.stringify(db));localStorage.setItem('koujiFieldCloudRevision_v1',String(fieldCloudRevision));
+  }else if(Number(fieldDoc.revision)<Number(fieldCloudRevision||0)){
+   throw Error('現場データの同期番号が一致しません。安全のためバックアップを中止しました。');
+  }
   const {data:invoiceDoc,error}=await cloud.client.from('shared_documents').select('revision,payload').eq('document_key','invoice_data').maybeSingle();
   if(error)throw error;if(!invoiceDoc?.payload)throw Error('クラウド上の見積・請求データが見つかりません。初回移行状態を確認してください。');
-  const pdfFiles=await collectPdfBackupFiles();
-  const backup={format:'kouji-combined-backup',version:1,createdAt:new Date().toISOString(),appVersion:'v237',data:{fieldData:cloneFieldData(db),invoiceData:invoiceDoc.payload}};
-  const encoder=new TextEncoder(),entries=[{name:'data.json',data:encoder.encode(JSON.stringify(backup))}];
+  const localInvoiceRaw=localStorage.getItem('koujiAppData'),localInvoiceRevision=Number(localStorage.getItem('koujiInvoiceCloudRevision_v1')||0),cloudInvoiceRevision=Number(invoiceDoc.revision||0);
+  if(localInvoiceRaw&&localInvoiceRevision>=cloudInvoiceRevision){
+   let localInvoice;try{localInvoice=JSON.parse(localInvoiceRaw)}catch(e){throw Error('端末内の見積・請求データを読み取れません。先に見積作成画面で状態を確認してください。');}
+   const stable=value=>value&&typeof value==='object'?(Array.isArray(value)?value.map(stable):Object.fromEntries(Object.keys(value).sort().map(k=>[k,stable(value[k])] ))):value;
+   if(JSON.stringify(stable(localInvoice))!==JSON.stringify(stable(invoiceDoc.payload)))throw Error('端末内にクラウド未反映の可能性がある見積・請求データを検出しました。見積作成画面を開き、同期完了を確認してから再度バックアップしてください。端末データは変更していません。');
+  }
+  const fieldSnapshot=cloneFieldData(db),pdfFiles=await collectPdfBackupFiles();
+  if((fieldSnapshot.pdfs||[]).length!==pdfFiles.length)throw Error('写真PDFの管理情報と実ファイル数が一致しません。完全なバックアップを作成できません。');
+  const backup={format:'kouji-combined-backup',version:2,createdAt:new Date().toISOString(),appVersion:'v266',source:{fieldRevision:Number(fieldDoc.revision),invoiceRevision:cloudInvoiceRevision,fieldHadPendingLocalChanges:pendingField},data:{fieldData:fieldSnapshot,invoiceData:invoiceDoc.payload}};
+  const encoder=new TextEncoder(),entries=[{name:'data.json',data:encoder.encode(JSON.stringify(backup))},{name:'README.txt',data:encoder.encode('工事管理アプリ 統合バックアップ\\n\\ndata.json：現場・見積請求データ\\npdfs/：写真PDFの実ファイル\\n\\nこのZIPはデータバックアップです。通常画面で操作するには、工事管理アプリの「共有設定」から復元してください。') }];
   for(const pdf of pdfFiles){const binary=atob(pdf.base64),bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);entries.push({name:'pdfs/'+pdf.id+'.pdf',data:bytes});}
   const blob=await createStoredZip(entries),url=URL.createObjectURL(blob),a=document.createElement('a'),d=new Date(),stamp=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('');
   a.href=url;a.download='工事管理_統合バックアップ_'+stamp+'.zip';a.style.display='none';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
-  if(status)status.textContent='統合バックアップを作成しました。写真PDF '+pdfFiles.length+'件を含みます。ダウンロードフォルダを確認してください。';return true;
+  if(status)status.textContent='統合バックアップを作成しました。現場 '+fieldSnapshot.projects.length+'件・見積履歴 '+(invoiceDoc.payload.jobs||[]).length+'件・写真PDF '+pdfFiles.length+'件を含みます。'+(pendingField?'（端末側の未同期変更も含めて保存）':'')+' ダウンロードフォルダを確認してください。';return true;
  }catch(e){if(status)status.textContent='統合バックアップを作成できませんでした：'+(e.message||e);alert('統合バックアップを作成できませんでした。データは変更していません。\\n'+(e.message||e));return false;}
 }
 async function downloadFieldBackup(auto=false){
