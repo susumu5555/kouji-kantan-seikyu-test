@@ -838,6 +838,32 @@ async function findCloudPdfForCleanup(meta,cloud){
  }
  return{blob:null,path:null,badPaths:[...new Set(badPaths)]};
 }
+async function diagnoseBackupPdfFiles(){
+ const cloud=window.KoujiCloud,results=[];
+ for(const meta of (db.pdfs||[])){
+  const item={id:String(meta?.id||''),fileName:meta?.fileName||meta?.id||'名称未設定',projectId:String(meta?.projectId||''),storagePath:String(meta?.storagePath||''),localStatus:'unknown',cloudStatus:'not_checked',status:'unknown',detail:''};
+  try{
+   const record=await getPdfRecord(meta.id);
+   item.localStatus=await pdfBlobIsUsable(record?.blob)?'正常':record?.blob?'破損':'未保存';
+  }catch(error){item.localStatus='検査エラー';item.localError=error?.message||String(error);}
+  if(item.localStatus==='正常'){item.status='正常';item.detail='端末内に正常なPDFがあります。';results.push(item);continue;}
+  if(!cloud?.ready){item.cloudStatus='未確認';item.status='クラウド未確認';item.detail='クラウドに接続できないため、削除対象にはできません。';results.push(item);continue;}
+  try{
+   const found=await findCloudPdfForCleanup(meta,cloud);
+   if(found.blob){
+    item.cloudStatus='正常';item.foundPath=found.path;item.status='再取得可能';item.detail='クラウドに正常なPDFがあります。削除せず、端末へ再取得できます。';
+   }else if((found.badPaths||[]).length){
+    item.cloudStatus='破損';item.badPaths=found.badPaths;item.status='破損ファイルあり';item.detail='端末内PDFとクラウドPDFが正常ではありません。削除前にファイル名・保存先を確認してください。';
+   }else{
+    item.cloudStatus='見つからない';item.status='実体なし確認';item.detail='端末と、検索可能なクラウド保存領域の両方で実ファイルを確認できませんでした。';
+   }
+  }catch(error){
+   item.cloudStatus='検査エラー';item.status='判定保留';item.detail=error?.message||String(error);
+  }
+  results.push(item);
+ }
+ return{total:results.length,results,checkedAt:new Date().toISOString()};
+}
 async function scanUnusablePdfMetadata(){
  const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('クラウド認証を確認できません。削除対象の検査は行っていません。');
  const unusable=[],repaired=[];
@@ -1867,7 +1893,7 @@ async function takeRestoreTransferFile(){
  }
  await initializeFieldCloud();
  await loadProjectEstimateLinks();
- if(backupParams.get('pdfCleanupScan')==='1'){
+ if(backupParams.get('pdfBackupDiagnose')==='1'){\n  const result=await diagnoseBackupPdfFiles();window.parent.postMessage({type:'kouji-pdf-backup-diagnose',ok:true,result},location.origin);return;\n }\n if(backupParams.get('pdfCleanupScan')==='1'){
   const result=await scanUnusablePdfMetadata();window.parent.postMessage({type:'kouji-pdf-cleanup-scan',ok:true,result},location.origin);return;
  }
  if(backupParams.get('pdfCleanupDelete')==='1'){
