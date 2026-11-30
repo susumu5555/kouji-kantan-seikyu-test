@@ -184,7 +184,7 @@ body:has(#schedule:not(.hidden)) header .header-inner{max-width:none}
 <div id="fieldBackupStatus" class="small" role="status" aria-live="polite" style="white-space:pre-wrap;margin:10px 0"></div>
 <h3>登録済み現場</h3>
 <p class="small">登録日の新しい順に20件ずつ表示します。21～40件目以降は「次へ」で切り替えます。</p>
-<input id="projectSearch" placeholder="管理ID・現場名・顧客名・住所で検索">
+<input id="projectSearch" placeholder="管理ID・現場名・顧客名・住所・電話番号で検索">
 <div id="projectList"></div>
 <div id="projectPagination" class="actions" aria-label="現場一覧ページ切替"></div>
 </div>
@@ -1168,7 +1168,7 @@ function renderProjects(){
   const bd=showCompleted?(b.completedDate||b.completedAt||b.createdAt):(b.createdAt);
   return (bd||'').localeCompare(ad||'');
  });
- const filtered=q?sorted.filter(p=>[p.managementNo,p.name,p.customer,p.address,p.assignee].some(x=>(x||'').toString().toLowerCase().includes(q))):sorted;
+ const qDigits=q.replace(/\D/g,'');const filtered=q?sorted.filter(p=>[p.managementNo,p.name,p.customer,p.address,p.assignee].some(x=>(x||'').toString().toLowerCase().includes(q))||(qDigits.length>0&&String(p.phone||'').replace(/\D/g,'').includes(qDigits))):sorted;
  const total=filtered.length;
  const pageCount=Math.max(1,Math.ceil(total/PROJECTS_PER_PAGE));
  if(projectPage>pageCount)projectPage=pageCount;
