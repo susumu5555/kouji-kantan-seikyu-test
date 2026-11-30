@@ -419,7 +419,7 @@ $('adminBulkClearExecuteButton').onclick=async()=>{
  let dbResetDone=false,deletedFiles=0,totalFiles=0;
  try{
   if(!await refreshAdminBulkClearAccess())throw Error('管理者権限を確認できません。');
-  // Re-read counts and object paths immediately before the irreversible action.
+  // Re-read counts immediately before the irreversible action.
   const fresh=await readAdminBulkClearPreview();
   $('adminBulkClearPreview').textContent=formatAdminBulkClearPreview(fresh);
   const typed=prompt(
@@ -434,27 +434,25 @@ $('adminBulkClearExecuteButton').onclick=async()=>{
    $('adminBulkClearStatus').textContent='キャンセルしました。データは変更していません。';
    return;
   }
-  $('adminBulkClearStatus').textContent='管理者権限をサーバーで再確認し、登録データを初期化しています…';
-  const {data,error}=await client.rpc('admin_clear_registered_data');
-  if(error)throw error;
-  if(!data?.reset_epoch)throw Error('サーバーから初期化完了の識別情報が返りませんでした。');
-  dbResetDone=true;
 
-  $('adminBulkClearStatus').textContent='クラウドの写真PDF実ファイルを削除しています…';
-  const paths=fresh.cloudPdfPaths;
-  totalFiles=paths.length;
-  for(let i=0;i<paths.length;i+=1000){
-   const batch=paths.slice(i,i+1000);
-   if(!batch.length)continue;
-   const {error:removeError}=await client.storage.from('field-pdfs').remove(batch);
-   if(removeError)throw new Error('写真PDF '+(deletedFiles+1)+'件目以降の削除に失敗しました：'+removeError.message);
-   deletedFiles+=batch.length;
-   $('adminBulkClearStatus').textContent='写真PDFを削除しています… '+deletedFiles+' / '+totalFiles+'件';
+  $('adminBulkClearStatus').textContent='サーバー側で管理者権限を再確認し、登録データと写真PDFを一括削除しています…';
+  // Service-role credentials stay inside the Edge Function, never in the browser.
+  const {data,error}=await client.functions.invoke('admin-bulk-clear-pdfs',{body:{}});
+  if(error)throw new Error(error.message||'サーバーの一括削除処理を呼び出せませんでした。');
+  if(data?.reset){
+   dbResetDone=true;
+   totalFiles=Number(data.files_total||0);
+   deletedFiles=Number(data.files_deleted||0);
+   // The reset epoch tells other devices to clear their local records and PDF blobs.
+   await clearCurrentBrowserRegisteredCopies();
   }
-  await clearCurrentBrowserRegisteredCopies();
+  if(!data?.ok){
+   throw new Error(data?.message||'一括削除が途中で止まりました。');
+  }
+
   adminBulkClearPreview=null;
   $('adminBulkClearPreview').textContent='一括削除が完了しました。ほかの端末は次回オンラインでアプリを開くと削除状態が反映されます。';
-  $('adminBulkClearStatus').textContent='完了：登録データを初期化し、クラウド写真PDF '+deletedFiles+'件と接続中端末の保存済み写真PDFを削除しました。';
+  $('adminBulkClearStatus').textContent='完了：登録データを初期化し、クラウド写真PDF '+deletedFiles+'件と接続中端末の保存済み写真PDFを削除しました。標準工事項目・会社設定は保持しています。';
   $('adminBulkClearExecuteButton').disabled=true;
  }catch(error){
   const suffix=dbResetDone
