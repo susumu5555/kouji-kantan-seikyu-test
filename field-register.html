@@ -421,6 +421,25 @@ let fieldSyncDiagnostics={status:'確認中',localRevision:0,cloudRevision:null,
 const fieldDataCounts=data=>({projects:Array.isArray(data?.projects)?data.projects.length:0,visits:Array.isArray(data?.visits)?data.visits.length:0,dimensions:Array.isArray(data?.dimensions)?data.dimensions.length:0,schedules:Array.isArray(data?.schedules)?data.schedules.length:0,pdfs:Array.isArray(data?.pdfs)?data.pdfs.length:0});
 function renderFieldSyncDiagnostics(){const el=document.getElementById('syncDiagnosticsContent');if(!el)return;const syncButton=document.getElementById('manualFieldSyncButton');if(syncButton){const blocked=!fieldCloudReady;syncButton.disabled=blocked;syncButton.textContent=blocked?'同期保留中（データ確認が必要）':'今すぐクラウド同期';syncButton.title=blocked?'端末とクラウドの更新差があるため、安全確認まで同期を停止しています。':'';}const d=fieldSyncDiagnostics;const fmt=x=>x?'現場 '+x.projects+'件／訪問 '+x.visits+'件／寸法 '+x.dimensions+'件／予定 '+x.schedules+'件／PDF '+x.pdfs+'件':'未取得';const stamp=localStorage.getItem('koujiFieldLastSyncAt_v1');const stampText=stamp?'\n最終同期成功：'+new Date(Number(stamp)).toLocaleString('ja-JP'):'\n最終同期成功：まだありません';const cloud=window.KoujiCloud;const rawUrl=cloud?.client?.supabaseUrl||'';let endpoint='取得不可';try{if(rawUrl)endpoint=new URL(rawUrl).host;}catch(_){}const member=cloud?.member;const uid=String(cloud?.user?.id||'');const identity=cloud?'\n接続先：'+endpoint+'\n共有メンバー：'+(member?.display_name||'表示名なし')+'／'+(member?.role||'権限不明')+'／ID末尾 '+(uid?uid.slice(-8):'不明'):'\n接続先：未ログイン';el.textContent='状態：'+d.status+'\n端末：revision '+d.localRevision+'\n'+fmt(d.localCounts)+'\nクラウド：revision '+(d.cloudRevision===null?'未取得':d.cloudRevision)+'\n'+fmt(d.cloudCounts)+stampText+identity+(d.backupKey?'\n端末データ退避先：'+d.backupKey:'');}
 const cloneFieldData=value=>JSON.parse(JSON.stringify(value));
+async function clearLocalPhotoPdfDatabase(){
+ const d=await openPdfDb();
+ return new Promise((resolve,reject)=>{
+  const tx=d.transaction('pdfs','readwrite');
+  tx.objectStore('pdfs').clear();
+  tx.oncomplete=()=>{d.close();resolve();};
+  tx.onerror=()=>{const error=tx.error||new Error('端末内PDFを削除できません');d.close();reject(error);};
+  tx.onabort=()=>{const error=tx.error||new Error('端末内PDFの削除が中断されました');d.close();reject(error);};
+ });
+}
+function clearOldFieldRecoveryCopies(){
+ const remove=[];
+ for(let i=0;i<localStorage.length;i++){
+  const k=localStorage.key(i);
+  if(k&&(k==='koujiFieldData_preCloud_v1'||k.startsWith('koujiFieldData_revisionConflict_')))remove.push(k);
+ }
+ remove.forEach(k=>localStorage.removeItem(k));
+}
+
 // オブジェクトのキー順に左右されない比較。配列の順序と実際の値は維持する。
 function stableFieldJson(value){if(Array.isArray(value))return '['+value.map(stableFieldJson).join(',')+']';if(value&&typeof value==='object'){return '{'+Object.keys(value).sort().map(k=>JSON.stringify(k)+':'+stableFieldJson(value[k])).join(',')+'}';}return JSON.stringify(value);}
 function sameFieldValue(a,b){return stableFieldJson(a)===stableFieldJson(b);}
@@ -812,11 +831,14 @@ async function initializeFieldCloud(){
   const localRestoreEpoch=String(localStorage.getItem('koujiFieldRestoreEpoch_v1')||'');
   const restoreEpochMismatch=Boolean(cloudRestoreEpoch&&cloudRestoreEpoch!==localRestoreEpoch);
   if(restoreEpochMismatch){
+   // 管理者の一括削除後に残っている、この端末の古い現場データ・写真PDF実体も消去する。
+   await clearLocalPhotoPdfDatabase();
+   clearOldFieldRecoveryCopies();
    db=cloneFieldData(cloudData);
    localStorage.setItem('koujiFieldRestoreEpoch_v1',cloudRestoreEpoch);
    localStorage.removeItem(FIELD_PENDING_KEY);localStorage.removeItem(FIELD_BASE_KEY);localStorage.removeItem(FIELD_FIRST_SYNC_OK_KEY);
-   fieldSyncTimers.forEach(clearTimeout);fieldSyncTimers=[];fieldSyncWindowStarted=false;
-   fieldSyncDiagnostics.status='別端末の古いデータを破棄し、完全復元後のクラウドデータを読み込み';
+   fieldSyncTimers.forEach(clearTimeout);fieldSyncTimers=[];fieldSyncWindowStarted=false;clearFieldCloudRetry();
+   fieldSyncDiagnostics.status='管理者による一括削除を検知。端末内の旧現場データ・PDFを消去し、空のクラウド状態に更新';
    fieldCloudRevision=Number(docResult.data.revision);
   }else if(localRevision>Number(docResult.data.revision)&&!hasPendingLocal){
    const backupKey='koujiFieldData_revisionConflict_'+Date.now();
