@@ -1067,6 +1067,14 @@ document.getElementById('fieldRestoreFile')?.addEventListener('change',async eve
   if(isCombined&&(!invoiceIncoming||!Array.isArray(invoiceIncoming.items)||!Array.isArray(invoiceIncoming.jobs)||!invoiceIncoming.settings||typeof invoiceIncoming.settings!=='object'||Array.isArray(invoiceIncoming.settings)))throw Error('統合バックアップ内の見積・請求データが正しくありません');
   const pdfFiles=['kouji-field-backup','kouji-combined-backup'].includes(parsed?.format)&&Array.isArray(parsed.pdfFiles)?parsed.pdfFiles:[];
   const pdfMetadata=Array.isArray(backup.pdfs)?backup.pdfs:[];
+  const projectIds=new Set((backup.projects||[]).map(x=>String(x?.id??'')));
+  if(projectIds.size!==(backup.projects||[]).length||projectIds.has(''))throw Error('現場データにIDの重複または未設定があります。復元を中止しました。');
+  const metadataIds=pdfMetadata.map(x=>String(x?.id??''));
+  if(metadataIds.some(x=>!x)||new Set(metadataIds).size!==metadataIds.length)throw Error('写真PDFの管理情報にIDの重複または未設定があります。');
+  if(pdfMetadata.some(x=>!x.projectId||!projectIds.has(String(x.projectId))))throw Error('写真PDFの保存先現場がバックアップ内に存在しません。現場と写真PDFの対応を確認してください。');
+  const archiveIds=pdfFiles.map(x=>String(x?.id??''));
+  if(archiveIds.some(x=>!x)||new Set(archiveIds).size!==archiveIds.length)throw Error('ZIP内の写真PDF IDに重複または未設定があります。');
+  for(const entry of pdfFiles){if(!(entry.blob instanceof Blob)||!await pdfBlobIsUsable(entry.blob))throw Error('ZIP内にPDFとして読み取れない写真ファイルがあります：'+String(entry.fileName||entry.id));}
   if(pdfMetadata.length&&!pdfFiles.length&&!confirm('このバックアップには写真PDFの管理情報はありますが、PDF実ファイルは含まれていません。PDFは復元されません。現場データだけを復元しますか？'))return;
   const fileIds=new Set(pdfFiles.map(x=>x?.id));
   const missing=pdfMetadata.filter(x=>!fileIds.has(x.id));
