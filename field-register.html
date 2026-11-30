@@ -906,24 +906,26 @@ async function checkRemoteFieldUpdates(source='定期確認'){
   const {data,error}=await cloud.client.from('shared_documents').select('revision,payload').eq('document_key','field_data').maybeSingle();
   if(error)throw error;if(!data?.payload)return;
   const remoteRevision=Number(data.revision||0);
-  if(remoteRevision<=Number(fieldCloudRevision||0))return;
-  if(localStorage.getItem(FIELD_PENDING_KEY)==='1'){
-   fieldSyncDiagnostics.status='別端末の更新を検知しました。端末の未同期データを保持して確認待ち';
-   fieldSyncDiagnostics.cloudRevision=remoteRevision;fieldSyncDiagnostics.cloudCounts=fieldDataCounts(data.payload);renderFieldSyncDiagnostics();return;
-  }
   const remote=data.payload;
   if(!remote||!Array.isArray(remote.projects)||!Array.isArray(remote.visits)||!Array.isArray(remote.dimensions)||!Array.isArray(remote.schedules))throw Error('別端末のデータ形式が不正です');
   if(!Array.isArray(remote.pdfs))remote.pdfs=[];
   const remoteEpoch=String(remote.__restoreEpoch||'');
   const localEpoch=String(localStorage.getItem('koujiFieldRestoreEpoch_v1')||'');
   const wasAdminReset=Boolean(remoteEpoch&&remoteEpoch!==localEpoch);
+
+  // A reset epoch takes precedence over pending local edits and old revisions.
+  if(!wasAdminReset&&remoteRevision<=Number(fieldCloudRevision||0))return;
   if(wasAdminReset){
    await clearLocalPhotoPdfDatabase();
    clearOldFieldRecoveryCopies();
    localStorage.setItem('koujiFieldRestoreEpoch_v1',remoteEpoch);
    localStorage.removeItem(FIELD_PENDING_KEY);localStorage.removeItem(FIELD_BASE_KEY);localStorage.removeItem(FIELD_FIRST_SYNC_OK_KEY);
    fieldSyncTimers.forEach(clearTimeout);fieldSyncTimers=[];fieldSyncWindowStarted=false;clearFieldCloudRetry();
+  }else if(localStorage.getItem(FIELD_PENDING_KEY)==='1'){
+   fieldSyncDiagnostics.status='別端末の更新を検知しました。端末の未同期データを保持して確認待ち';
+   fieldSyncDiagnostics.cloudRevision=remoteRevision;fieldSyncDiagnostics.cloudCounts=fieldDataCounts(remote);renderFieldSyncDiagnostics();return;
   }
+
   db=cloneFieldData(remote);fieldCloudRevision=remoteRevision;fieldCloudBaseData=cloneFieldData(remote);
   localStorage.setItem(key,JSON.stringify(db));localStorage.setItem('koujiFieldCloudRevision_v1',String(remoteRevision));
   fieldSyncDiagnostics.status=wasAdminReset?'管理者による一括削除を検知。端末内の旧現場データ・PDFを消去し空の状態に更新':'別端末の更新を自動反映しました（'+source+'）';
