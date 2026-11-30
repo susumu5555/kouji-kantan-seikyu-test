@@ -838,6 +838,15 @@ async function findCloudPdfForCleanup(meta,cloud){
  }
  return{blob:null,path:null,badPaths:[...new Set(badPaths)]};
 }
+async function repairBackupPdfFromCloud(pdfId){
+ const meta=(db.pdfs||[]).find(x=>String(x.id)===String(pdfId));if(!meta)throw Error('対象PDFの管理情報が見つかりません');
+ const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('クラウドに接続できません。再取得は行っていません');
+ const found=await findCloudPdfForCleanup(meta,cloud);if(!found.blob)throw Error('クラウドに正常なPDF実ファイルが見つかりません。削除せず保留してください');
+ await savePdfBlob({id:meta.id,projectId:meta.projectId,fileName:meta.fileName||'現場写真.pdf',blob:found.blob,size:found.blob.size});
+ if(found.path)meta.storagePath=found.path;
+ await save();
+ return{fileName:meta.fileName||meta.id,size:found.blob.size,path:found.path};
+}
 async function diagnoseBackupPdfFiles(){
  const cloud=window.KoujiCloud,results=[];
  for(const meta of (db.pdfs||[])){
@@ -1893,7 +1902,7 @@ async function takeRestoreTransferFile(){
  }
  await initializeFieldCloud();
  await loadProjectEstimateLinks();
- if(backupParams.get('pdfBackupDiagnose')==='1'){\n  const result=await diagnoseBackupPdfFiles();window.parent.postMessage({type:'kouji-pdf-backup-diagnose',ok:true,result},location.origin);return;\n }\n if(backupParams.get('pdfCleanupScan')==='1'){
+ if(backupParams.get('pdfBackupRepair')){\n  const result=await repairBackupPdfFromCloud(backupParams.get('pdfBackupRepair'));window.parent.postMessage({type:'kouji-pdf-backup-repair',ok:true,result},location.origin);return;\n }\n if(backupParams.get('pdfBackupDiagnose')==='1'){\n  const result=await diagnoseBackupPdfFiles();window.parent.postMessage({type:'kouji-pdf-backup-diagnose',ok:true,result},location.origin);return;\n }\n if(backupParams.get('pdfCleanupScan')==='1'){
   const result=await scanUnusablePdfMetadata();window.parent.postMessage({type:'kouji-pdf-cleanup-scan',ok:true,result},location.origin);return;
  }
  if(backupParams.get('pdfCleanupDelete')==='1'){
