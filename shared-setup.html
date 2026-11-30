@@ -270,29 +270,6 @@ function isBuiltinItem(item){
  const id=String(item?.id||'');
  return /^d\\d+$/.test(id)||/^sample_(antenna|eco)_\\d+$/.test(id);
 }
-async function listAllFieldPdfObjects(storage){
- const objects=[],visited=new Set();
- async function walk(prefix){
-  if(visited.has(prefix))return;
-  visited.add(prefix);
-  let offset=0;
-  while(true){
-   const {data,error}=await storage.from('field-pdfs').list(prefix,{limit:1000,offset,sortBy:{column:'name',order:'asc'}});
-   if(error)throw new Error('写真PDF一覧を取得できません：'+error.message);
-   const entries=Array.isArray(data)?data:[];
-   for(const entry of entries){
-    const path=prefix?prefix+'/'+entry.name:entry.name;
-    if(entry.id===null)await walk(path);
-    else objects.push({path,size:Number(entry.metadata?.size??entry.metadata?.contentLength??0)});
-   }
-   if(entries.length<1000)break;
-   offset+=entries.length;
-  }
- }
- await walk('');
- if(objects.length>200000)throw new Error('写真PDFが20万件を超えているため、アプリから一括削除できません。SupabaseのS3互換接続など、別の一括整理手段が必要です。登録データはまだ削除していません。');
- return objects;
-}
 async function refreshAdminBulkClearAccess(){
  const panel=$('adminBulkClearPanel');
  if(!panel)return false;
@@ -324,10 +301,15 @@ async function readAdminBulkClearPreview(){
  const {data:member,error:memberError}=await client.from('team_members').select('role').eq('user_id',authData.user.id).maybeSingle();
  if(memberError)throw memberError;
  if(member?.role!=='admin')throw Error('管理者アカウントでログインしてください。');
- const [field,invoice,pdfs]=await Promise.all([
-  cloudDoc('field_data'),cloudDoc('invoice_data'),listAllFieldPdfObjects(client.storage)
+ const [field,invoice,pdfResult]=await Promise.all([
+  cloudDoc('field_data'),
+  cloudDoc('invoice_data'),
+  client.functions.invoke('admin-bulk-clear-pdfs',{body:{mode:'preview'}})
  ]);
  if(!field?.payload||!invoice?.payload)throw Error('共有データがそろっていないため、削除を中止しました。');
+ if(pdfResult.error)throw new Error(pdfResult.error.message||'写真PDFの全体件数を取得できません');
+ const pdfPreview=pdfResult.data;
+ if(!pdfPreview?.ok||pdfPreview.preview!==true)throw new Error(pdfPreview?.message||'写真PDFの全体件数を確認できません');
  const f=field.payload,i=invoice.payload,items=Array.isArray(i.items)?i.items:[];
  return {
   fieldRevision:field.revision,invoiceRevision:invoice.revision,
@@ -337,8 +319,8 @@ async function readAdminBulkClearPreview(){
   corporations:getArrayCount(i,'corporations'),
   customItems:items.filter(x=>!isBuiltinItem(x)).length,
   preservedBuiltinItems:items.filter(isBuiltinItem).length,
-  cloudPdfFiles:pdfs.length,cloudPdfBytes:pdfs.reduce((n,x)=>n+(Number.isFinite(x.size)?x.size:0),0),
-  cloudPdfPaths:pdfs.map(x=>x.path)
+  cloudPdfFiles:Number(pdfPreview.files_total||0),
+  cloudPdfBytes:Number(pdfPreview.files_bytes||0)
  };
 }
 function formatAdminBulkClearPreview(x){
@@ -440,7 +422,7 @@ $('adminBulkClearExecuteButton').onclick=async()=>{
 
   $('adminBulkClearStatus').textContent='サーバー側で管理者権限を再確認し、登録データと写真PDFを一括削除しています…';
   // Service-role credentials stay inside the Edge Function, never in the browser.
-  const {data,error}=await client.functions.invoke('admin-bulk-clear-pdfs',{body:{}});
+  const {data,error}=await client.functions.invoke('admin-bulk-clear-pdfs',{body:{mode:'delete'}});
   if(error)throw new Error(error.message||'サーバーの一括削除処理を呼び出せませんでした。');
   if(data?.reset){
    dbResetDone=true;
