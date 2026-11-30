@@ -117,6 +117,14 @@ function renderPdfDiagnostic(result){
   const row=document.createElement('div');row.style.cssText='background:#fff;border:1px solid #d7dee8;border-radius:8px;padding:10px;margin:8px 0;color:#1d2939';
   const title=document.createElement('strong');title.textContent=item.fileName+'（'+item.status+'）';row.appendChild(title);
   const detail=document.createElement('div');detail.style.cssText='font-size:12px;white-space:pre-wrap;margin-top:5px';detail.textContent='ID: '+item.id+'\n端末: '+item.localStatus+' ／ クラウド: '+item.cloudStatus+'\n'+item.detail+(item.storagePath?'\n登録保存先: '+item.storagePath:'')+(item.foundPath?'\n検出保存先: '+item.foundPath:'')+(item.badPaths?.length?'\n破損ファイル: '+item.badPaths.join('、'):'');row.appendChild(detail);
+  if(item.status==='再取得可能'){
+   const repair=document.createElement('button');repair.type='button';repair.className='secondary';repair.textContent='クラウドからこのPDFを再取得';repair.style.marginTop='8px';repair.onclick=async()=>{
+    repair.disabled=true;
+    try{const fixed=await runPdfCleanupFrame('pdfBackupRepair',item.id,'kouji-pdf-backup-repair');alert(fixed.fileName+' を端末に再取得しました。');const refreshed=await runPdfCleanupFrame('pdfBackupDiagnose','1','kouji-pdf-backup-diagnose');latestPdfDiagnostic=refreshed;renderPdfDiagnostic(refreshed);}
+    catch(error){alert('再取得できませんでした：'+(error.message||error));}
+    finally{repair.disabled=false;}
+   };row.appendChild(repair);
+  }
   if(['実体なし確認','破損ファイルあり'].includes(item.status)){
    const label=document.createElement('label');label.style.cssText='display:block;margin-top:8px;font-weight:700;color:#8a3b20';
    const check=document.createElement('input');check.type='checkbox';check.dataset.pdfId=item.id;check.style.marginRight='8px';
