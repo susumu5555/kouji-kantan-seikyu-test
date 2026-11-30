@@ -2101,20 +2101,31 @@ async function processPhotoPdfReturn(){
  try{
   const record=await getPdfRecord(handoff.recordId);
   if(!record?.blob)throw Error('作成したPDFデータを端末内で確認できません');
+  let cloudSaved=false,cloudWarning='';
   if(!(db.pdfs||[]).some(x=>x.id===record.id)){
-   const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('クラウドログインを確認できません');
-   const storagePath=cloud.user.id+'/'+record.projectId+'/'+record.id+'.pdf';
-   const {error:uploadError}=await cloud.client.storage.from('field-pdfs').upload(storagePath,record.blob,{contentType:'application/pdf',upsert:true});
-   if(uploadError)throw new Error('クラウドPDF保存に失敗しました：'+uploadError.message);
+   let storagePath=null;
+   const cloud=window.KoujiCloud;
+   if(cloud?.ready){
+    storagePath=cloud.user.id+'/'+record.projectId+'/'+record.id+'.pdf';
+    const {error:uploadError}=await cloud.client.storage.from('field-pdfs').upload(storagePath,record.blob,{contentType:'application/pdf',upsert:true});
+    if(uploadError){cloudWarning='（クラウド保存は未完了：'+uploadError.message+'）';storagePath=null;}
+    else cloudSaved=true;
+   }else{
+    cloudWarning='（クラウド未接続のため、この端末内に保存）';
+   }
+   db.pdfs=db.pdfs||[];
    db.pdfs.push({id:record.id,projectId:record.projectId,category:['report','support'].includes(handoff.category)?handoff.category:'unclassified',fileName:record.fileName,createdAt:record.createdAt,size:record.size,sizeLabel:record.sizeLabel,storagePath});
    await save();
+  }else{
+   cloudSaved=!!db.pdfs.find(x=>x.id===record.id)?.storagePath;
   }
   localStorage.removeItem('genbaPhotoPdfReturn_v1');
   $('dProject').value=record.projectId;
-  render();$('pdfSaveStatus').textContent='写真PDFをこの現場の端末とクラウドに保存しました。下の「保存済み写真PDF」から開いて写真を確認できます。';
+  render();
+  $('pdfSaveStatus').textContent='写真PDFを保存済み一覧に登録しました。下の「保存済み写真PDF」から確認できます。'+(cloudSaved?'（クラウド保存済み）':cloudWarning||'（端末内保存）');
   $('projectPdfList').scrollIntoView({behavior:'smooth',block:'start'});
  }catch(e){
-  $('pdfSaveStatus').textContent='PDFは端末内に保持されていますが、クラウド保存を完了できませんでした。再読み込みして再試行してください。'+(e.message||'');
+  $('pdfSaveStatus').textContent='写真PDFの一覧登録に失敗しました。PDFデータは端末内に保持されています。'+(e.message||'');
   console.error('Photo PDF return failed',e);
  }
 }
