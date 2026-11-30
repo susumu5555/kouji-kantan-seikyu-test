@@ -1263,6 +1263,7 @@ document.getElementById('fieldRestoreFile')?.addEventListener('change',async eve
   const fileIds=new Set(pdfFiles.map(x=>x?.id));
   const missing=pdfMetadata.filter(x=>!fileIds.has(x.id));
   if(missing.length&&!confirm('バックアップ内の写真PDF '+missing.length+'件は実ファイルがありません。実ファイルがあるPDF '+(pdfFiles.length)+'件と現場データを復元しますか？'))return;
+  if(!fieldCloudReady||localStorage.getItem(FIELD_PENDING_KEY)==='1')throw Error('この端末に未同期データ、または同期保留があります。先に同期診断で端末とクラウドを一致させてから復元してください。データは変更していません。');
   cloud=await window.KoujiCloudReady;if(!cloud?.ready)throw Error('クラウド認証を確認できません。復元は実行していません。');
   const currentField=await cloud.client.from('shared_documents').select('revision,payload').eq('document_key','field_data').maybeSingle();if(currentField.error)throw currentField.error;if(!currentField.data?.payload)throw Error('現在の現場データを確認できません。復元を中止しました。');fieldRollback={payload:currentField.data.payload,revision:Number(currentField.data.revision),savedRevision:null};
   let currentInvoicePayload=null;if(isCombined){const currentInvoice=await cloud.client.from('shared_documents').select('revision,payload').eq('document_key','invoice_data').maybeSingle();if(currentInvoice.error)throw currentInvoice.error;if(!currentInvoice.data?.payload)throw Error('現在の見積・請求データを確認できません。復元を中止しました。');currentInvoicePayload=currentInvoice.data.payload;invoiceRollback={payload:currentInvoicePayload,revision:Number(currentInvoice.data.revision),savedRevision:null};}
@@ -1299,7 +1300,7 @@ document.getElementById('fieldRestoreFile')?.addEventListener('change',async eve
    const pdfDb=await openPdfDb();
    await new Promise((resolve,reject)=>{
     const tx=pdfDb.transaction('pdfs','readwrite'),store=tx.objectStore('pdfs');
-    store.clear();restoredBlobs.forEach(record=>store.put(record));
+    restoredBlobs.forEach(record=>store.put(record));
     tx.oncomplete=resolve;tx.onerror=()=>reject(tx.error);tx.onabort=()=>reject(tx.error);
    });
   }
