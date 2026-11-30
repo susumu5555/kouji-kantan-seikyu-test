@@ -93,8 +93,8 @@ document.querySelectorAll('[data-feature]').forEach(button=>{
       const finish=event=>{
         if(event.origin!==location.origin||event.data?.type!=='kouji-backup-result')return;
         window.removeEventListener('message',finish);frame.remove();button.disabled=false;if(label)label.textContent=previous||'バックアップ';
-        if(event.data.ok)alert('バックアップを作成しました。写真PDFの実ファイルも含まれています。ダウンロードフォルダを確認してください。');
-        else alert('バックアップを作成できませんでした。共有設定と写真PDFの保存状態を確認してください。');
+        if(event.data.ok)alert('統合バックアップを作成しました。現場・見積請求データ・写真PDFの実ファイルを含みます。ダウンロードフォルダを確認してください。');
+        else alert('統合バックアップを作成できませんでした。共有設定・同期状態・写真PDFの保存状態を確認してください。');
       };
       window.addEventListener('message',finish);
       setTimeout(()=>{window.removeEventListener('message',finish);if(frame.isConnected){frame.remove();button.disabled=false;if(label)label.textContent=previous||'バックアップ';alert('バックアップ処理が時間内に完了しませんでした。もう一度お試しください。');}},300000);
