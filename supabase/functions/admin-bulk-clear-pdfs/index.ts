@@ -62,8 +62,23 @@ Deno.serve(async (req: Request) => {
   if (!jwt) return jsonResponse({ ok: false, message: "ログインが必要です。" }, 401);
 
   const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
-  const anonKey = Deno.env.get("SUPABASE_ANON_KEY") || Deno.env.get("SUPABASE_PUBLISHABLE_KEY") || "";
-  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  const parseKeySet = (raw: string | undefined): Record<string, string> => {
+    if (!raw) return {};
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === "object" ? parsed : {};
+    } catch {
+      return {};
+    }
+  };
+  const publishableKeys = parseKeySet(Deno.env.get("SUPABASE_PUBLISHABLE_KEYS"));
+  const secretKeys = parseKeySet(Deno.env.get("SUPABASE_SECRET_KEYS"));
+  const anonKey = publishableKeys.default ||
+    Deno.env.get("SUPABASE_ANON_KEY") ||
+    Deno.env.get("SUPABASE_PUBLISHABLE_KEY") || "";
+  const serviceRoleKey = secretKeys.default ||
+    Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ||
+    Deno.env.get("SUPABASE_SECRET_KEY") || "";
   if (!supabaseUrl || !anonKey || !serviceRoleKey) {
     return jsonResponse({ ok: false, message: "Edge Functionのサーバー環境設定が不足しています。データは削除していません。" }, 500);
   }
