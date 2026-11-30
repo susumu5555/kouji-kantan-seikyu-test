@@ -181,6 +181,32 @@ async function initializeInvoiceCloud(){
   if(localStorage.getItem('koujiAppData_preCloud_v1')!==raw)throw Error('同期前バックアップを保存できませんでした。端末データを変更せず停止します。');
  }
  const localRevision=Number(localStorage.getItem('koujiInvoiceCloudRevision_v1')||0),cloudRevision=Number(doc.revision);
+ const cloudRestoreEpoch=String(doc.payload?.__restoreEpoch||'');
+ const localRestoreEpoch=String(localStorage.getItem('koujiInvoiceRestoreEpoch_v1')||'');
+ if(cloudRestoreEpoch&&cloudRestoreEpoch!==localRestoreEpoch){
+  // 管理者による一括削除を優先し、古い端末の見積・請求データを復活させない。
+  data=normalizeData(doc.payload);
+  const resetSnapshot=JSON.stringify(data);
+  localStorage.setItem('koujiAppData',resetSnapshot);
+  if(localStorage.getItem('koujiAppData')!==resetSnapshot)throw Error('削除後の空データを端末に反映できませんでした');
+  localStorage.setItem('koujiInvoiceRestoreEpoch_v1',cloudRestoreEpoch);
+  localStorage.setItem('koujiInvoiceCloudRevision_v1',String(cloudRevision));
+  localStorage.setItem(INVOICE_BASE_KEY,JSON.stringify(data));
+  const cleanupKeys=[];
+  for(let i=0;i<localStorage.length;i++){
+   const k=localStorage.key(i);
+   if(k&&(k==='koujiAppData_preCloud_v1'||k.startsWith('koujiAppData_revisionConflictBackup_v1_')))cleanupKeys.push(k);
+  }
+  cleanupKeys.forEach(k=>localStorage.removeItem(k));
+  invoiceCloudRevision=cloudRevision;
+  invoiceCloudBaseData=JSON.parse(resetSnapshot);
+  invoiceCloudReady=true;
+  invoiceCloudConflict=null;
+  invoiceLocalSavePending=false;
+  invoiceRemotePending=false;
+  clearInvoiceCloudRetry();
+  return {revision:invoiceCloudRevision,items:data.items.length,jobs:data.jobs.length,conflict:false,reset:true};
+ }
  if(localRevision>cloudRevision){
   if(!raw)throw Error('端末側の同期番号がクラウドより新しい状態ですが、端末データ本体がありません。自動上書きせず停止しました。');
   let localPayload;try{localPayload=normalizeData(JSON.parse(raw));}catch(parseError){throw Error('端末側の同期番号がクラウドより新しく、端末データも正常に読み取れません。元データは変更していません。管理者による復旧が必要です。');}
@@ -204,7 +230,35 @@ async function checkRemoteInvoiceUpdates(source='定期確認'){
   const cloud=window.KoujiCloud;if(!cloud?.ready)return;
   const {data:doc,error}=await cloud.client.from('shared_documents').select('revision,payload').eq('document_key','invoice_data').maybeSingle();
   if(error)throw error;if(!doc?.payload)return;
-  const remoteRevision=Number(doc.revision||0);if(remoteRevision<=Number(invoiceCloudRevision||0))return;
+  const remoteRevision=Number(doc.revision||0);
+  const remoteRestoreEpoch=String(doc.payload?.__restoreEpoch||'');
+  const localRestoreEpoch=String(localStorage.getItem('koujiInvoiceRestoreEpoch_v1')||'');
+  if(remoteRestoreEpoch&&remoteRestoreEpoch!==localRestoreEpoch){
+   // 削除通知を受けた端末は、編集中・未同期の旧データよりクラウドの削除状態を優先する。
+   data=normalizeData(doc.payload);
+   const resetSnapshot=JSON.stringify(data);
+   localStorage.setItem('koujiAppData',resetSnapshot);
+   localStorage.setItem('koujiInvoiceRestoreEpoch_v1',remoteRestoreEpoch);
+   localStorage.setItem('koujiInvoiceCloudRevision_v1',String(remoteRevision));
+   localStorage.setItem(INVOICE_BASE_KEY,resetSnapshot);
+   const cleanupKeys=[];
+   for(let i=0;i<localStorage.length;i++){
+    const k=localStorage.key(i);
+    if(k&&(k==='koujiAppData_preCloud_v1'||k.startsWith('koujiAppData_revisionConflictBackup_v1_')))cleanupKeys.push(k);
+   }
+   cleanupKeys.forEach(k=>localStorage.removeItem(k));
+   invoiceCloudRevision=remoteRevision;
+   invoiceCloudBaseData=JSON.parse(resetSnapshot);
+   invoiceCloudConflict=null;
+   invoiceLocalSavePending=false;
+   invoiceRemotePending=false;
+   clearInvoiceCloudRetry();
+   renderCatalog();renderCart();renderCorporations();renderManage();renderHistory();
+   const resetStatus=document.getElementById('invoiceLiveStatus');
+   if(resetStatus)resetStatus.textContent='管理者による一括削除を反映しました。古い端末データは削除済みです。';
+   return;
+  }
+  if(remoteRevision<=Number(invoiceCloudRevision||0))return;
   if(invoiceLocalSavePending){invoiceRemotePending=true;return;}
   const active=document.activeElement;
   if(active&&(['INPUT','SELECT','TEXTAREA'].includes(active.tagName)||active.isContentEditable)){invoiceRemotePending=true;return;}
