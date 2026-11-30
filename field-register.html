@@ -1930,6 +1930,20 @@ async function takeRestoreTransferFile(){
  }
  await initializeFieldCloud();
  await loadProjectEstimateLinks();
+ if(backupParams.has('pdfBackupLink')){
+  const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('クラウドに接続できません');
+  const request=JSON.parse(backupParams.get('pdfBackupLink')||'{}'),pdfId=String(request.pdfId||''),path=String(request.path||'');
+  const meta=(db.pdfs||[]).find(x=>String(x.id)===pdfId);if(!meta)throw Error('対象PDFの管理情報が見つかりません');
+  if(!path.startsWith(String(cloud.user.id)+'/'))throw Error('ログインユーザー領域外のファイルは紐付けできません');
+  const current=await getPdfRecord(meta.id);if(await pdfBlobIsUsable(current?.blob))throw Error('端末に正常なPDFが既にあります。上書きは中止しました');
+  const result=await cloud.client.storage.from('field-pdfs').download(path);
+  if(result.error||!result.data)throw Error('選択した候補PDFを取得できません：'+(result.error?.message||'実体なし'));
+  if(!await pdfBlobIsUsable(result.data))throw Error('選択した候補は正常なPDFではありません');
+  await savePdfBlob({id:meta.id,projectId:meta.projectId,fileName:meta.fileName||'現場写真.pdf',blob:result.data,size:result.data.size});
+  const previousPath=meta.storagePath||'';meta.storagePath=path;
+  try{await save();}catch(error){meta.storagePath=previousPath;throw Error('端末への復旧は行いましたが、管理情報の同期に失敗しました。同期診断を確認してください：'+(error.message||error));}
+  window.parent.postMessage({type:'kouji-pdf-backup-link',ok:true,result:{pdfId,fileName:meta.fileName||pdfId,path,size:result.data.size}},location.origin);return;
+ }
  if(backupParams.has('pdfBackupCandidate')){
   const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('クラウドに接続できません');
   const path=backupParams.get('pdfBackupCandidate')||'';
