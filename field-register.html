@@ -1902,7 +1902,13 @@ async function takeRestoreTransferFile(){
  }
  await initializeFieldCloud();
  await loadProjectEstimateLinks();
- if(backupParams.get('pdfBackupRepair')){\n  const result=await repairBackupPdfFromCloud(backupParams.get('pdfBackupRepair'));window.parent.postMessage({type:'kouji-pdf-backup-repair',ok:true,result},location.origin);return;\n }\n if(backupParams.get('pdfBackupDiagnose')==='1'){\n  const result=await diagnoseBackupPdfFiles();window.parent.postMessage({type:'kouji-pdf-backup-diagnose',ok:true,result},location.origin);return;\n }\n if(backupParams.get('pdfCleanupScan')==='1'){
+ if(backupParams.get('pdfBackupRepair')){
+  const result=await repairBackupPdfFromCloud(backupParams.get('pdfBackupRepair'));window.parent.postMessage({type:'kouji-pdf-backup-repair',ok:true,result},location.origin);return;
+ }
+ if(backupParams.get('pdfBackupDiagnose')==='1'){
+  const result=await diagnoseBackupPdfFiles();window.parent.postMessage({type:'kouji-pdf-backup-diagnose',ok:true,result},location.origin);return;
+ }
+ if(backupParams.get('pdfCleanupScan')==='1'){
   const result=await scanUnusablePdfMetadata();window.parent.postMessage({type:'kouji-pdf-cleanup-scan',ok:true,result},location.origin);return;
  }
  if(backupParams.get('pdfCleanupDelete')==='1'){
