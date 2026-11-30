@@ -924,6 +924,41 @@ async function autoRepairMissingPdfsFromCloud(){
  }
  return{total:(db.pdfs||[]).length,repaired,ambiguous,unmatched,checkedAt:new Date().toISOString()};
 }
+async function deleteUnresolvedPdfTestData(){
+ const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('クラウド認証を確認できません。削除は行っていません。');
+ const auto=await autoRepairMissingPdfsFromCloud();
+ const scan=await scanUnusablePdfMetadata(),targets=scan.unusable;
+ if(!targets.length)return{auto,recsRemoved:0,cloudFilesRemoved:0,files:[]};
+ const targetIds=new Set(targets.map(x=>String(x.id))),targetProjects=new Set(targets.map(x=>String(x.projectId||'')));
+ const allMeta=db.pdfs||[],referenced=new Set();
+ for(const meta of allMeta){
+  if(targetIds.has(String(meta.id)))continue;
+  const raw=String(meta.storagePath||'').replace(/^\/+|\/+$/g,'');
+  if(raw)referenced.add(raw.replace(/^field-pdfs\//,''));
+  const folder=String(cloud.user.id)+'/'+String(meta.projectId||'');
+  referenced.add(folder+'/'+String(meta.id)+'.pdf');
+  referenced.add(folder+'/'+String(meta.id));
+ }
+ const inventory=await scanCloudPdfInventory(cloud);if(inventory.errors?.length)throw Error('クラウド全体の一覧取得に失敗したため、ファイル削除は中止しました。');
+ const folders=new Set([...targetProjects].map(p=>String(cloud.user.id)+'/'+p));
+ const orphanPaths=inventory.objects.filter(x=>folders.has(x.folder)&&!referenced.has(x.path)).map(x=>x.path);
+ const original=cloneFieldData(db),ids=new Set(targets.map(x=>String(x.id)));
+ db.pdfs=(db.pdfs||[]).filter(x=>!ids.has(String(x.id)));
+ try{
+  await save();
+  for(let attempt=0;attempt<6&&localStorage.getItem(FIELD_PENDING_KEY)==='1';attempt++){await syncFieldCloud('テスト用PDFの未判定データ削除');if(localStorage.getItem(FIELD_PENDING_KEY)==='1')await new Promise(resolve=>setTimeout(resolve,700));}
+  if(localStorage.getItem(FIELD_PENDING_KEY)==='1'){db=original;await save();throw Error('管理情報の削除同期を確認できません。クラウドPDF実体は削除していません。');}
+  for(const item of targets)await removePdfBlobRecord(item.id);
+  let removed=[];
+  for(let i=0;i<orphanPaths.length;i+=100){
+   const batch=orphanPaths.slice(i,i+100),result=await cloud.client.storage.from('field-pdfs').remove(batch);
+   if(result.error)throw Error('一部クラウドPDFの削除に失敗しました：'+result.error.message);
+   removed.push(...batch);
+  }
+  renderProjectPdfs();
+  return{auto,recsRemoved:targets.length,cloudFilesRemoved:removed.length,files:removed,records:targets.map(x=>({id:x.id,fileName:x.fileName,projectId:x.projectId})),checkedAt:new Date().toISOString()};
+ }catch(error){throw error;}
+}
 async function scanUnusablePdfMetadata(){
  const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('クラウド認証を確認できません。削除対象の検査は行っていません。');
  const unusable=[],repaired=[];
@@ -1982,6 +2017,9 @@ async function takeRestoreTransferFile(){
  }
  if(backupParams.get('pdfBackupRepair')){
   const result=await repairBackupPdfFromCloud(backupParams.get('pdfBackupRepair'));window.parent.postMessage({type:'kouji-pdf-backup-repair',ok:true,result},location.origin);return;
+ }
+ if(backupParams.get('pdfBackupDeleteUnresolved')==='1'){
+  const result=await deleteUnresolvedPdfTestData();window.parent.postMessage({type:'kouji-pdf-backup-delete-unresolved',ok:true,result},location.origin);return;
  }
  if(backupParams.get('pdfBackupAutoRepair')==='1'){
   const result=await autoRepairMissingPdfsFromCloud();window.parent.postMessage({type:'kouji-pdf-backup-auto-repair',ok:true,result},location.origin);return;
