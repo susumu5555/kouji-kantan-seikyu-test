@@ -13,6 +13,7 @@ begin
     select 1
     from public.team_members
     where user_id = auth.uid()
+      and is_active = true
   ) then
     raise exception 'team_member_required' using errcode = '42501';
   end if;
