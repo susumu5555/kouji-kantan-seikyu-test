@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="ja"><head>
+<script>
+/* Isolate all browser persistence for the standalone v274 release.
+   GitHub Pages subpaths share one origin with the older app. */
+(function(){
+  'use strict';
+  const prefix='koujiReleaseV274:';
+  function wrapStorage(nativeStorage){
+    return {
+      getItem(key){return nativeStorage.getItem(prefix+String(key));},
+      setItem(key,value){nativeStorage.setItem(prefix+String(key),String(value));},
+      removeItem(key){nativeStorage.removeItem(prefix+String(key));},
+      clear(){const keys=[];for(let i=0;i<nativeStorage.length;i++){const k=nativeStorage.key(i);if(k&&k.startsWith(prefix))keys.push(k);}keys.forEach(k=>nativeStorage.removeItem(k));},
+      key(index){const keys=[];for(let i=0;i<nativeStorage.length;i++){const k=nativeStorage.key(i);if(k&&k.startsWith(prefix))keys.push(k.slice(prefix.length));}return keys[index]??null;},
+      get length(){let n=0;for(let i=0;i<nativeStorage.length;i++){const k=nativeStorage.key(i);if(k&&k.startsWith(prefix))n++;}return n;}
+    };
+  }
+  try{Object.defineProperty(window,'localStorage',{configurable:true,value:wrapStorage(window.localStorage)});}catch(e){console.error('Release localStorage isolation unavailable',e);}
+  try{Object.defineProperty(window,'sessionStorage',{configurable:true,value:wrapStorage(window.sessionStorage)});}catch(e){console.error('Release sessionStorage isolation unavailable',e);}
+  try{
+    const native=window.indexedDB;
+    const proxy=new Proxy(native,{get(target,prop){
+      if(prop==='open')return (name,...args)=>target.open(prefix+String(name),...args);
+      if(prop==='deleteDatabase')return (name,...args)=>target.deleteDatabase(prefix+String(name),...args);
+      const value=Reflect.get(target,prop,target);
+      return typeof value==='function'?value.bind(target):value;
+    }});
+    Object.defineProperty(window,'indexedDB',{configurable:true,value:proxy});
+  }catch(e){console.error('Release IndexedDB isolation unavailable',e);}
+})();
+</script><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="theme-color" content="#1457a6"><title>共有設定 | 工事管理アプリ</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f5f8;color:#1d2939;font-family:system-ui,-apple-system,"Noto Sans JP",sans-serif}header{background:#1457a6;color:white;padding:18px}header a{color:white;text-decoration:none}main{max-width:760px;margin:22px auto;padding:0 14px}.card{background:white;border:1px solid #dce3eb;border-radius:14px;padding:18px;margin:14px 0}h1{font-size:21px;margin:0 0 8px}h2{font-size:18px;margin:0 0 12px}p{line-height:1.65}.muted{color:#64748b;font-size:13px}label{display:block;font-weight:650;margin:12px 0 5px}input{width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:9px;font:inherit}button{border:0;border-radius:9px;padding:12px 16px;background:#1457a6;color:white;font:inherit;font-weight:700;margin:8px 6px 0 0}button.secondary{background:#e8eef5;color:#1e3a5f}button:disabled{opacity:.5}.status{padding:12px;background:#eef4fb;border-radius:9px;white-space:pre-wrap}.warn{background:#fff7e8;padding:12px;border-radius:9px;color:#794b00}.hidden{display:none}.row{display:flex;gap:8px;flex-wrap:wrap}
+details.advanced-settings{margin:14px 0 18px}details.advanced-settings>summary{cursor:pointer;list-style:none;background:#e8eef5;color:#1e3a5f;border-radius:12px;padding:15px 16px;font-weight:750}details.advanced-settings>summary::-webkit-details-marker{display:none}details.advanced-settings>summary:after{content:"＋";float:right;font-weight:800}details.advanced-settings[open]>summary:after{content:"－"}details.advanced-settings .card{margin:12px 0}details.diagnostics-settings{margin:12px 0 18px}details.diagnostics-settings>summary{cursor:pointer;color:#1e3a5f;font-weight:700;padding:12px 4px}
+#shared-access-lock{position:fixed;inset:0;z-index:100000;background:#f3f5f8;display:flex;align-items:center;justify-content:center;padding:18px}#shared-access-lock .lock-card{width:min(100%,430px);background:#fff;border:1px solid #dce3eb;border-radius:14px;padding:22px;box-shadow:0 8px 30px #0002}#shared-access-lock h2{margin:0 0 8px}#shared-access-lock p{font-size:14px;color:#526174;line-height:1.65}#shared-access-lock label{display:block;font-weight:650;margin:12px 0 5px}#shared-access-lock input{width:100%;padding:12px;border:1px solid #cbd5e1;border-radius:9px;font:inherit}#shared-access-lock button{width:100%;margin-top:14px}#shared-access-lock .lock-status{margin-top:12px;padding:10px;background:#eef4fb;border-radius:8px;font-size:13px;white-space:pre-wrap}#shared-access-lock .lock-status.error{background:#fff0ef;color:#922b24}</style></head><body>
+<div id="shared-access-lock"><div class="lock-card"><a href="./" style="display:inline-block;margin-bottom:14px;color:#1457a6;text-decoration:none;font-weight:650">← ホームに戻る</a><h2>共有設定のロック解除</h2><p>共有設定を開くには、チームアカウントのパスワードを入力してください。</p><label for="shared-lock-email">メールアドレス</label><input id="shared-lock-email" type="email" autocomplete="username"><label for="shared-lock-password">パスワード</label><input id="shared-lock-password" type="password" autocomplete="current-password"><button id="shared-lock-unlock" disabled>パスワードで解除</button><div id="shared-lock-status" class="lock-status">接続設定を確認しています…</div></div></div>
+<header><a href="./">← ホームに戻る</a><h1>5人共有・クラウド設定</h1></header>
+<main>
+<details class="advanced-settings"><summary>初回設定・データ移行（管理者向け）</summary>
+<div class="card"><h2>1. Supabase接続設定</h2><p class="muted">全端末で同じクラウドを使用するため、接続先はアプリ共通に固定しています。ブラウザーごとの個別設定は使用しません。</p>
+<label for="url">Project URL</label><input id="url" placeholder="共通接続先" autocomplete="url" readonly>
+<label for="key">Publishable key</label><input id="key" placeholder="共通Publishable key" autocomplete="off" readonly>
+<div class="row"><button id="saveConfig">共通接続先に統一</button><button class="secondary" id="clearConfig">旧設定を消去</button></div><p id="configStatus" class="status">未設定</p></div>
+<div class="card"><h2>2. チームアカウントでログイン</h2><p class="muted">Supabase Authenticationで作成したチームメンバーのメールアドレスとパスワードを使用します。</p>
+<label for="email">メールアドレス</label><input id="email" type="email" autocomplete="username">
+<label for="password">パスワード</label><input id="password" type="password" autocomplete="current-password">
+<div class="row"><button id="login">ログイン</button><button class="secondary" id="sendReset">パスワード設定メールを送る</button><button class="secondary" id="logout">ログアウト</button></div><p id="authStatus" class="status">未ログイン</p></div>
+<div class="card"><h2>3. パスワードの設定・変更</h2><p class="muted">ログイン中のアカウントのパスワードをここで設定できます。8文字以上を入力してください。</p>
+<label for="newPassword">新しいパスワード</label><input id="newPassword" type="password" autocomplete="new-password">
+<label for="confirmPassword">新しいパスワード（確認）</label><input id="confirmPassword" type="password" autocomplete="new-password">
+<button id="updatePassword">パスワードを設定・変更</button><p id="passwordStatus" class="status">ログイン後に利用できます。</p></div>
+<div class="card"><h2>4. 既存データの初回移行</h2><div class="warn">重要：先に現場データ・見積請求データのバックアップをそれぞれ保存してください。ここではクラウドに同じキーのデータが既にある場合、絶対に上書きしません。移行は空の保存領域に限ります。</div>
+<p>現在の端末に保存されているデータを確認し、Supabaseにまだデータがない場合だけ初回登録します。別端末のデータを自動で統合する機能ではありません。</p>
+<button id="inspect" class="secondary">移行前データとクラウドを確認</button><div id="preview" class="status">未確認</div>
+<div class="row"><button id="migrate" disabled>空のクラウド領域に初回登録</button></div><p id="migrationStatus" class="status">未実行</p></div>
+<div class="card"><h2>5. 現在の同期状態</h2><p>この設定ページは接続・ログイン・初回移行の準備用です。通常画面（現場登録・見積作成）へのリアルタイム同期は、アプリ本体への接続設定反映後に有効になります。</p><p class="muted">現時点で同期済みとは表示しません。既存端末のデータは移行完了・照合まで削除しないでください。</p></div>
+</details>
+<div class="card"><h2>7. 統合バックアップ・復元</h2><p class="muted">現場情報・訪問履歴・工事予定・写真PDFの実ファイル・見積履歴・請求データ・会社情報・項目設定を1つのZIPファイルにまとめて保存します。復元すると、これらすべてがバックアップ時点の内容に置き換わります。</p><p class="muted">※ZIPには現場・見積請求データと写真PDFに加え、オフライン閲覧専用の「offline-viewer.html」を同梱します。ZIPを展開し、offline-viewer.htmlを開いてdata.jsonを選ぶと閲覧できます。通常アプリで編集・同期する場合は、この画面から復元してください。</p><div class="row"><button id="combinedBackupButton" type="button">すべてまとめてバックアップ</button><button id="combinedRestoreButton" class="secondary" type="button">統合バックアップを復元</button></div><input type="file" id="combinedRestoreFile" accept=".zip,application/zip" hidden><p id="sharedToolsStatus" class="status">バックアップまたは復元を選択してください。</p><hr><p class="muted">写真PDFのクラウド保存容量の確認や、開けないPDFの検査・整理はこちらから行えます。</p><div class="row"><button id="sharedStorageButton" class="secondary" type="button">容量管理</button><button id="sharedPdfDiagnoseButton" class="secondary" type="button">写真PDFを個別診断</button><button id="sharedPdfAutoRepairButton" class="secondary" type="button">一致したPDFを自動復旧</button><button id="sharedPdfDeleteUnresolvedButton" class="secondary" type="button">判定できないテストPDFを削除</button><button id="sharedPdfCleanupButton" class="secondary" type="button">開けないPDFを検査・一括整理</button></div><div id="sharedPdfDiagnosticResults" class="status" style="display:none;margin-top:12px"></div></div>
+<details class="diagnostics-settings"><summary>同期エラーが発生したとき（診断・手動再同期）</summary>
+<div class="card"><h2>6. 同期診断・手動再同期</h2><p class="muted">通常は自動同期を使用します。同期が保留された場合や、別端末への反映を確認したい場合は、ここから同期診断を開いてください。端末・クラウド間の差分確認と手動再同期を実行できます。</p><a href="./field-register.html?page=cases&amp;diagnostics=1" style="display:inline-block;text-decoration:none;border-radius:9px;padding:12px 16px;background:#1457a6;color:#fff;font-weight:700;margin-top:8px">同期診断・手動再同期を開く</a></div>
+</details>
+</main>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script>
+const lockStatus=(message,error=false)=>{const e=document.getElementById('shared-lock-status');e.textContent=message;e.classList.toggle('error',error)};
+let sharedLockClient=null,sharedLockBusy=false;
+const SHARED_DEFAULT_CONFIG={url:'https://tgkfsvlxxswjriifvtwi.supabase.co',key:'sb_publishable_RbnhmlORSCeFsg4wn73eiw_cVSNcrQd'};
+(async()=>{try{const saved=JSON.parse(localStorage.getItem('koujiSupabaseConfig_v1')||'null');const c=saved?.url&&saved?.key?saved:SHARED_DEFAULT_CONFIG;if(!window.supabase?.createClient)throw Error('Supabaseライブラリを読み込めません。');sharedLockClient=window.supabase.createClient(c.url,c.key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});const {data,error}=await sharedLockClient.auth.getSession();if(error)throw error;if(data.session)document.getElementById('shared-lock-email').value=data.session.user.email||'';document.getElementById('shared-lock-unlock').disabled=false;lockStatus('チームアカウントのパスワードを入力してください。')}catch(e){lockStatus(e.message||String(e),true)}})();
+document.getElementById('shared-lock-unlock').onclick=async()=>{if(sharedLockBusy||!sharedLockClient)return;sharedLockBusy=true;const b=document.getElementById('shared-lock-unlock');b.disabled=true;try{const email=document.getElementById('shared-lock-email').value.trim(),password=document.getElementById('shared-lock-password').value;if(!email||!password)throw Error('メールアドレスとパスワードを入力してください。');const {data,error}=await sharedLockClient.auth.signInWithPassword({email,password});if(error)throw error;const {data:member,error:memberError}=await sharedLockClient.from('team_members').select('user_id,display_name,role').eq('user_id',data.user.id).maybeSingle();if(memberError)throw memberError;if(!member)throw Error('このアカウントは共有メンバーに登録されていません。');document.getElementById('shared-access-lock').remove()}catch(e){lockStatus('解除できません：'+e.message,true)}finally{sharedLockBusy=false;b.disabled=false}};
+</script>
+<script>
+const sharedRestoreInput=document.getElementById('combinedRestoreFile');
+const RESTORE_TRANSFER_DB='koujiRestoreTransfer_v1';
+function openRestoreTransferDb(){
+ return new Promise((resolve,reject)=>{
+  const request=indexedDB.open(RESTORE_TRANSFER_DB,1);
+  request.onupgradeneeded=()=>{const db=request.result;if(!db.objectStoreNames.contains('files'))db.createObjectStore('files',{keyPath:'id'});};
+  request.onsuccess=()=>resolve(request.result);
+  request.onerror=()=>reject(request.error||new Error('一時保存用データベースを開けません'));
+ });
+}
+async function saveRestoreTransferFile(file){
+ const db=await openRestoreTransferDb();
+ try{
+  await new Promise((resolve,reject)=>{
+   const tx=db.transaction('files','readwrite');
+   tx.objectStore('files').put({id:'pendingRestore',file,fileName:file.name,createdAt:Date.now()});
+   tx.oncomplete=resolve;
+   tx.onerror=()=>reject(tx.error||new Error('バックアップファイルをIndexedDBに保存できません'));
+   tx.onabort=()=>reject(tx.error||new Error('バックアップファイルの一時保存が中断されました'));
+  });
+ }finally{db.close();}
+}
+document.getElementById('combinedBackupButton').onclick=()=>{
+ const button=document.getElementById('combinedBackupButton'),status=document.getElementById('sharedToolsStatus');
+ if(document.getElementById('combinedBackupFrame'))return;
+ const frame=document.createElement('iframe');frame.id='combinedBackupFrame';frame.title='バックアップ処理';frame.setAttribute('aria-hidden','true');
+ frame.style.cssText='position:fixed;width:1px;height:1px;left:-10px;bottom:0;border:0;opacity:0;pointer-events:none';
+ frame.src='./field-register.html?page=cases&combinedBackup=1';document.body.appendChild(frame);
+ button.disabled=true;status.textContent='現場情報・写真PDF・見積請求データを1つのZIPにまとめています…';
+ const finish=async event=>{if(event.origin!==location.origin||event.data?.type!=='kouji-combined-backup-result')return;window.removeEventListener('message',finish);frame.remove();button.disabled=false;if(event.data.ok){status.textContent='統合バックアップを作成しました。ダウンロードフォルダを確認してください。';return;}const message=event.data.message||'詳細不明';
+ if(message.includes('現場データの同期状態を確認できません')){
+  status.textContent='バックアップ停止：現場データの同期が未確定です。写真PDFの診断は後回しにしました。\\n'+message+'\\n下の「同期エラーが発生したとき」を開き、同期診断を確認してください。';return;
+ }
+ status.textContent='バックアップ失敗：'+message+' ／ 写真PDFを個別診断しています…';
+ try{latestPdfDiagnostic=await runPdfCleanupFrame('pdfBackupDiagnose','1','kouji-pdf-backup-diagnose');renderPdfDiagnostic(latestPdfDiagnostic);status.textContent='バックアップ失敗の原因を個別診断しました。下の一覧でファイル別の状態を確認してください。\\nバックアップ時のエラー：'+message;}
+ catch(error){status.textContent='バックアップ失敗：'+message+'\\n個別診断も実行できませんでした：'+(error.message||error);}};
+ window.addEventListener('message',finish);
+ setTimeout(()=>{window.removeEventListener('message',finish);if(frame.isConnected){frame.remove();button.disabled=false;status.textContent='バックアップ処理が時間内に完了しませんでした。もう一度お試しください。';}},300000);
+};
+async function runPdfCleanupFrame(paramName,paramValue,messageType){
+ return new Promise((resolve,reject)=>{
+  const frame=document.createElement('iframe');frame.title='写真PDF検査・整理';frame.setAttribute('aria-hidden','true');
+  frame.style.cssText='position:fixed;width:1px;height:1px;left:-10px;bottom:0;border:0;opacity:0;pointer-events:none';
+  const url=new URL('./field-register.html',location.href);url.searchParams.set('page','cases');url.searchParams.set(paramName,paramValue);
+  const onMessage=event=>{
+   if(event.origin!==location.origin||event.source!==frame.contentWindow||event.data?.type!==messageType)return;
+   cleanup();frame.remove();if(event.data.ok)resolve(event.data.result);else reject(new Error(event.data.message||'PDF検査・整理に失敗しました'));
+  };
+  const timer=setTimeout(()=>{cleanup();frame.remove();reject(new Error('PDF検査・整理が時間内に完了しませんでした'));},300000);
+  const cleanup=()=>{clearTimeout(timer);window.removeEventListener('message',onMessage);};
+  window.addEventListener('message',onMessage);frame.src=url.toString();document.body.appendChild(frame);
+ });
+}
+document.getElementById('sharedPdfCleanupButton').onclick=async()=>{
+ const button=document.getElementById('sharedPdfCleanupButton'),status=document.getElementById('sharedToolsStatus');
+ if(button.disabled)return;button.disabled=true;
+ try{
+  status.textContent='端末とクラウドの写真PDFを検査しています。削除はまだ行いません…';
+  const scan=await runPdfCleanupFrame('pdfCleanupScan','1','kouji-pdf-cleanup-scan');
+  const items=scan.unusable||[];
+  if(!items.length){status.textContent='検査完了：開けないPDFはありません。'+(scan.repaired?.length?' クラウドから正常なPDF '+scan.repaired.length+'件を端末へ再取得しました。':'');return;}
+  const names=items.slice(0,15).map((x,i)=>(i+1)+'. '+x.fileName+' — '+x.reason).join('\\n');
+  const more=items.length>15?'\\nほか '+(items.length-15)+'件':'';
+  const ok=confirm('端末内とクラウドの両方で、正常なPDF実ファイルを確認できなかったものが '+items.length+'件あります。\\n\\n'+names+more+'\\n\\nこのPDFの管理情報を端末・クラウドから削除し、破損した実ファイルがあれば整理します。\\n正常なPDFと現場データは削除しません。\\n\\n一括整理を実行しますか？');
+  if(!ok){status.textContent='キャンセルしました。データは変更していません。';return;}
+  status.textContent='削除対象を再検査し、安全に一括整理しています…';
+  const ids=JSON.stringify(items.map(x=>x.id));
+  const result=await runPdfCleanupFrame('pdfCleanupDelete',ids,'kouji-pdf-cleanup-delete');
+  status.textContent='一括整理完了：開けないPDF '+result.removed+'件を整理しました。正常なPDFと現場データは保持しています。'+(result.pending?' クラウド同期は保留中です。同期診断を確認してください。':' クラウドへの削除記録も同期しました。');
+ }catch(error){status.textContent='検査・整理できませんでした：'+(error.message||error);}
+ finally{button.disabled=false;}
+};
+let latestPdfDiagnostic=null;
+function renderPdfDiagnostic(result){
+ const box=document.getElementById('sharedPdfDiagnosticResults');box.replaceChildren();box.style.display='block';
+ const heading=document.createElement('strong');heading.textContent='写真PDF診断結果：'+result.total+'件';box.appendChild(heading);
+ const date=document.createElement('div');date.textContent='検査日時：'+new Date(result.checkedAt).toLocaleString('ja-JP');box.appendChild(date);
+ const counts={};for(const item of result.results)counts[item.status]=(counts[item.status]||0)+1;
+ const summary=document.createElement('div');summary.style.margin='8px 0';summary.textContent=Object.entries(counts).map(([k,v])=>k+' '+v+'件').join(' ／ ');box.appendChild(summary);
+ for(const item of result.results){
+  const row=document.createElement('div');row.style.cssText='background:#fff;border:1px solid #d7dee8;border-radius:8px;padding:10px;margin:8px 0;color:#1d2939';
+  const title=document.createElement('strong');title.textContent=item.fileName+'（'+item.status+'）';row.appendChild(title);
+  const detail=document.createElement('div');detail.style.cssText='font-size:12px;white-space:pre-wrap;margin-top:5px';detail.textContent='ID: '+item.id+'\n端末: '+item.localStatus+' ／ クラウド: '+item.cloudStatus+'\n'+item.detail+(item.storagePath?'\n登録保存先: '+item.storagePath:'')+(item.foundPath?'\n検出保存先: '+item.foundPath:'')+(item.badPaths?.length?'\n破損ファイル: '+item.badPaths.join('、'):'')+(item.cloudUserId?'\nログインユーザーID: '+item.cloudUserId:'')+(item.expectedFolder?'\n検査フォルダー: '+item.expectedFolder:'')+(item.folderListError?'\nフォルダー一覧エラー: '+item.folderListError:'')+(item.folderEntries?'\nフォルダー内ファイル: '+(item.folderEntries.map(x=>x.name).join('、')||'0件'):'')+(item.inventoryCount!==undefined?'\nユーザー領域内のPDF実体総数: '+item.inventoryCount+'件':'')+(item.inventoryCandidates?.length?'\n候補ファイル:\n'+item.inventoryCandidates.map(x=>x.path+' / '+(x.size??'サイズ不明')+' bytes / '+(x.updated_at||'更新日時不明')).join('\n'):'')+(item.inventoryErrors?.length?'\n一覧取得エラー:\n'+item.inventoryErrors.map(x=>x.path+': '+x.message).join('\n'):'')+(item.inventoryObjects?.length?'\nユーザー領域内の全PDF一覧（最大100件）:\n'+item.inventoryObjects.map(x=>x.path+' / '+(x.size??'サイズ不明')+' bytes / '+(x.updated_at||'更新日時不明')).join('\n'):'');row.appendChild(detail);
+  if(item.status==='判定保留'){
+   const allCandidates=(item.inventoryObjects||[]).filter(x=>String(x.name||'').toLowerCase().endsWith('.pdf'));
+   if(allCandidates.length){
+    const same=allCandidates.filter(x=>x.folder===item.expectedFolder);
+    const ordered=[...same,...allCandidates.filter(x=>x.folder!==item.expectedFolder)];
+    const select=document.createElement('select');select.style.cssText='display:block;width:100%;margin-top:9px;padding:8px';select.appendChild(new Option('紐付けるPDF候補を選択（自動選択なし）',''));
+    for(const candidate of ordered){const opt=new Option(candidate.path+' / '+(candidate.size??'サイズ不明')+' bytes'+(candidate.folder===item.expectedFolder?' 【同じ現場フォルダー】':''),candidate.path);select.appendChild(opt);}
+    row.appendChild(select);
+    const linkButton=document.createElement('button');linkButton.type='button';linkButton.className='secondary';linkButton.textContent='選択したPDFをこの管理情報に復旧';linkButton.style.marginTop='7px';
+    linkButton.onclick=async()=>{
+     const path=select.value;if(!path){alert('先に候補PDFを選択してください');return;}
+     const candidate=ordered.find(x=>x.path===path);const sameFolder=candidate?.folder===item.expectedFolder;
+     const ok=confirm('次のPDFを「'+item.fileName+'」として復旧します。\\n\\n候補：'+path+'\\nサイズ：'+(candidate?.size??'不明')+' bytes\\n'+(sameFolder?'同じ現場フォルダー内のファイルです。':'別の現場フォルダー内のファイルです。内容が正しいことを確認してください。')+'\\n\\n端末内のPDFを復旧し、管理情報の保存先をこのパスに変更します。元のクラウドファイルは削除しません。実行しますか？');
+     if(!ok)return;linkButton.disabled=true;
+     try{const request=JSON.stringify({pdfId:item.id,path});const fixed=await runPdfCleanupFrame('pdfBackupLink',request,'kouji-pdf-backup-link');status.textContent=fixed.fileName+' を復旧しました。元のクラウドファイルは保持しています。';const refreshed=await runPdfCleanupFrame('pdfBackupDiagnose','1','kouji-pdf-backup-diagnose');latestPdfDiagnostic=refreshed;renderPdfDiagnostic(refreshed);}
+     catch(error){alert('PDFの復旧に失敗しました：'+(error.message||error));}
+     finally{linkButton.disabled=false;}
+    };
+    row.appendChild(linkButton);
+   }
+   const candidates=item.inventoryCandidates?.length?item.inventoryCandidates:(item.inventoryObjects||[]);
+   if(candidates.length){
+    const title=document.createElement('div');title.style.cssText='font-weight:700;margin-top:9px';title.textContent=item.inventoryCandidates?.length?'同じ現場フォルダー内の候補PDF（内容確認用・自動紐付けしません）':'ほかの現場フォルダーのPDF候補（内容確認用・自動紐付けしません）';row.appendChild(title);
+    for(const candidate of candidates.slice(0,20)){
+     const action=document.createElement('button');action.type='button';action.className='secondary';action.style.cssText='display:block;margin-top:6px;font-size:12px;max-width:100%;white-space:normal;text-align:left';action.textContent='候補をダウンロード：'+candidate.path+' ('+(candidate.size??'サイズ不明')+' bytes)';
+     action.onclick=async()=>{action.disabled=true;try{const result=await runPdfCleanupFrame('pdfBackupCandidate',candidate.path,'kouji-pdf-backup-candidate');const url=URL.createObjectURL(result.blob);const a=document.createElement('a');a.href=url;a.download=result.name||'candidate.pdf';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);status.textContent='候補PDFをダウンロードしました。内容を確認し、該当する現場・日付のPDFか確認してください。';}catch(error){alert('候補PDFを取得できません：'+(error.message||error));}finally{action.disabled=false;}};
+     row.appendChild(action);
+    }
+   }
+  }
+  if(item.status==='再取得可能'){
+   const repair=document.createElement('button');repair.type='button';repair.className='secondary';repair.textContent='クラウドからこのPDFを再取得';repair.style.marginTop='8px';repair.onclick=async()=>{
+    repair.disabled=true;
+    try{const fixed=await runPdfCleanupFrame('pdfBackupRepair',item.id,'kouji-pdf-backup-repair');alert(fixed.fileName+' を端末に再取得しました。');const refreshed=await runPdfCleanupFrame('pdfBackupDiagnose','1','kouji-pdf-backup-diagnose');latestPdfDiagnostic=refreshed;renderPdfDiagnostic(refreshed);}
+    catch(error){alert('再取得できませんでした：'+(error.message||error));}
+    finally{repair.disabled=false;}
+   };row.appendChild(repair);
+  }
+  if(['実体なし確認','破損ファイルあり'].includes(item.status)){
+   const label=document.createElement('label');label.style.cssText='display:block;margin-top:8px;font-weight:700;color:#8a3b20';
+   const check=document.createElement('input');check.type='checkbox';check.dataset.pdfId=item.id;check.style.marginRight='8px';
+   label.append(check,document.createTextNode('このPDFの管理情報・破損実体を削除候補にする'));row.appendChild(label);
+  }
+  box.appendChild(row);
+ }
+ const note=document.createElement('div');note.style.cssText='font-size:12px;margin-top:8px';note.textContent='「判定保留」「クラウド未確認」は削除できません。削除候補は選択後に再検査し、再検査に合格したものだけ整理します。';box.appendChild(note);
+ const del=document.createElement('button');del.type='button';del.className='secondary';del.textContent='選択した削除候補を再検査して整理';del.onclick=async()=>{
+  const ids=[...box.querySelectorAll('input[data-pdf-id]:checked')].map(x=>x.dataset.pdfId);
+  if(!ids.length){alert('削除する項目を選択してください。');return;}
+  if(!confirm('選択した '+ids.length+' 件について、削除直前にもう一度検査します。端末・クラウドに正常なPDFが見つかった場合は削除を中止します。実行しますか？'))return;
+  del.disabled=true;
+  try{
+   const res=await runPdfCleanupFrame('pdfCleanupDelete',JSON.stringify(ids),'kouji-pdf-cleanup-delete');
+   box.insertAdjacentText('afterbegin','整理結果：'+res.removed+'件を整理しました。 ');
+   const refreshed=await runPdfCleanupFrame('pdfBackupDiagnose','1','kouji-pdf-backup-diagnose');latestPdfDiagnostic=refreshed;renderPdfDiagnostic(refreshed);
+  }catch(error){alert('整理できませんでした：'+(error.message||error));}
+  finally{del.disabled=false;}
+ };box.appendChild(del);
+}
+document.getElementById('sharedPdfDeleteUnresolvedButton').onclick=async()=>{
+ const button=document.getElementById('sharedPdfDeleteUnresolvedButton'),status=document.getElementById('sharedToolsStatus');
+ if(button.disabled)return;
+ const ok=confirm('テストデータの整理です。まず一意に一致するPDFを自動復旧し、その後も判定できないPDFの管理情報・端末内実体を削除します。対象現場フォルダー内で他の登録PDFから参照されていないクラウドPDF実体も削除します。正常なPDFと他の登録データは残します。この操作は元に戻せません。実行しますか？');
+ if(!ok)return;button.disabled=true;
+ try{
+  status.textContent='PDFを自動照合・復旧し、残った未判定テストデータを整理しています…';
+  const result=await runPdfCleanupFrame('pdfBackupDeleteUnresolved','1','kouji-pdf-backup-delete-unresolved');
+  status.textContent='整理完了：自動復旧 '+(result.auto?.repaired?.length||0)+'件／未判定の管理情報削除 '+result.recsRemoved+'件／クラウド実体削除 '+result.cloudFilesRemoved+'件。\n復旧できなかったもの：'+((result.auto?.ambiguous?.length||0)+(result.auto?.unmatched?.length||0))+'件。';
+  const refreshed=await runPdfCleanupFrame('pdfBackupDiagnose','1','kouji-pdf-backup-diagnose');latestPdfDiagnostic=refreshed;renderPdfDiagnostic(refreshed);
+ }catch(error){status.textContent='整理を完了できませんでした：'+(error.message||error)+'\nエラーが出た場合は削除済み・未削除の状態を再診断してください。';}
+ finally{button.disabled=false;}
+};
+document.getElementById('sharedPdfAutoRepairButton').onclick=async()=>{
+ const button=document.getElementById('sharedPdfAutoRepairButton'),status=document.getElementById('sharedToolsStatus');
+ if(button.disabled)return;
+ const ok=confirm('クラウド内を検索し、PDF名が完全一致する候補が1つだけ見つかったものに限り、自動復旧します。候補が複数あるもの、名前が一致しないものは変更せず保留します。クラウドの元ファイルは削除しません。実行しますか？');
+ if(!ok)return;button.disabled=true;
+ try{
+  status.textContent='クラウド内のPDFを照合しています。一致が一意に確認できたものだけ復旧します…';
+  const result=await runPdfCleanupFrame('pdfBackupAutoRepair','1','kouji-pdf-backup-auto-repair');
+  const lines=['自動復旧結果：'+result.repaired.length+'件','未一致：'+result.unmatched.length+'件','候補複数・判定保留：'+result.ambiguous.length+'件'];
+  if(result.repaired.length)lines.push('復旧：'+result.repaired.map(x=>x.fileName).join('、'));
+  if(result.unmatched.length)lines.push('未一致：'+result.unmatched.map(x=>x.fileName||x.id).join('、'));
+  if(result.ambiguous.length)lines.push('保留：'+result.ambiguous.map(x=>x.fileName||x.id).join('、'));
+  status.textContent=lines.join('\\n');
+  const refreshed=await runPdfCleanupFrame('pdfBackupDiagnose','1','kouji-pdf-backup-diagnose');latestPdfDiagnostic=refreshed;renderPdfDiagnostic(refreshed);
+ }catch(error){status.textContent='自動復旧を完了できませんでした：'+(error.message||error)+'\\nデータは削除していません。';}
+ finally{button.disabled=false;}
+};
+document.getElementById('sharedPdfDiagnoseButton').onclick=async()=>{
+ const button=document.getElementById('sharedPdfDiagnoseButton'),status=document.getElementById('sharedToolsStatus');
+ if(button.disabled)return;button.disabled=true;status.textContent='写真PDFを1件ずつ端末・クラウドで検査しています。削除は行いません…';
+ try{latestPdfDiagnostic=await runPdfCleanupFrame('pdfBackupDiagnose','1','kouji-pdf-backup-diagnose');renderPdfDiagnostic(latestPdfDiagnostic);status.textContent='個別診断が完了しました。削除・再取得はまだ実行していません。';}
+ catch(error){status.textContent='個別診断に失敗しました：'+(error.message||error);}
+ finally{button.disabled=false;}
+};
+document.getElementById('combinedRestoreButton').onclick=()=>sharedRestoreInput.click();
+sharedRestoreInput.onchange=async event=>{
+ const file=event.target.files?.[0];if(!file)return;
+ const status=document.getElementById('sharedToolsStatus');
+ try{
+  // JSON全体を文字列化せず、File本体をIndexedDBに保存してから復元画面へ渡す。
+  await saveRestoreTransferFile(file);
+  status.textContent='バックアップファイルを一時保存しました。復元画面を開きます…';
+  location.href='./field-register.html?page=cases&backupAction=restorePending';
+ }catch(error){
+  status.textContent='バックアップファイルを一時保存できません：'+(error.message||error);
+ }
+ finally{event.target.value='';}
+};
+document.getElementById('sharedStorageButton').onclick=()=>{location.href='./field-register.html?page=storage';};
+const $=id=>document.getElementById(id), CONFIG_KEY='koujiSupabaseConfig_v1';
+let client=null, session=null, preview=null;
+const DEFAULT_CONFIG={url:'https://tgkfsvlxxswjriifvtwi.supabase.co',key:'sb_publishable_RbnhmlORSCeFsg4wn73eiw_cVSNcrQd'};
+function cfg(){return DEFAULT_CONFIG}
+function setStatus(id,msg){$(id).textContent=msg}
+function connect(){const c=cfg();if(!c){client=null;setStatus('configStatus','未設定');return false}if(!window.supabase?.createClient){setStatus('configStatus','Supabaseライブラリを読み込めません。ネット接続を確認してください。');return false}client=window.supabase.createClient(c.url,c.key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});setStatus('configStatus','設定済み：'+c.url);return true}
+$('saveConfig').onclick=()=>{localStorage.removeItem(CONFIG_KEY);$('url').value=DEFAULT_CONFIG.url;$('key').value=DEFAULT_CONFIG.key;connect();setStatus('authStatus','全端末共通の接続先に統一しました。必要な場合は再ログインしてください。')};
+$('clearConfig').onclick=async()=>{if(!confirm('このブラウザーの旧接続設定を消去しますか？クラウドのデータは削除されません。'))return;if(client)await client.auth.signOut();localStorage.removeItem(CONFIG_KEY);client=null;session=null;$('url').value=DEFAULT_CONFIG.url;$('key').value=DEFAULT_CONFIG.key;connect();setStatus('authStatus','旧接続設定を消去しました。共通接続先で再ログインしてください。')};
+$('login').onclick=async()=>{if(!client&&!connect())return;const email=$('email').value.trim(),password=$('password').value;if(!email||!password){alert('メールアドレスとパスワードを入力してください');return}const {data,error}=await client.auth.signInWithPassword({email,password});if(error){setStatus('authStatus','ログイン失敗：'+error.message);return}session=data.session;setStatus('authStatus','ログイン中：'+data.user.email);};
+$('sendReset').onclick=async()=>{if(!client&&!connect())return;const email=$('email').value.trim();if(!email){setStatus('authStatus','先にメールアドレスを入力してください。');return}const redirectTo=location.origin+location.pathname.replace(/shared-setup\\.html$/,'set-password.html');const {error}=await client.auth.resetPasswordForEmail(email,{redirectTo});if(error){setStatus('authStatus','メール送信に失敗：'+error.message);return}setStatus('authStatus','パスワード設定用メールを送信しました。メール内のリンクを開いて新しいパスワードを設定してください。迷惑メールも確認してください。')};
+$('updatePassword').onclick=async()=>{try{if(!client&&!connect())throw Error('Supabase接続設定がありません');const {data,error:sessionError}=await client.auth.getSession();if(sessionError)throw sessionError;if(!data.session)throw Error('先にログインしてください');const p=$('newPassword').value,p2=$('confirmPassword').value;if(p.length<8)throw Error('パスワードは8文字以上にしてください');if(p!==p2)throw Error('2つのパスワードが一致しません');$('updatePassword').disabled=true;const {error}=await client.auth.updateUser({password:p});if(error)throw error;$('newPassword').value='';$('confirmPassword').value='';setStatus('passwordStatus','パスワードを設定・変更しました。次回から新しいパスワードでログインできます。')}catch(e){setStatus('passwordStatus','設定できません：'+e.message)}finally{$('updatePassword').disabled=false}};
+$('logout').onclick=async()=>{if(!client)return;const {error}=await client.auth.signOut();session=null;setStatus('authStatus',error?'ログアウト失敗：'+error.message:'ログアウトしました')};
+async function currentSession(){if(!client&&!connect())throw Error('接続設定がありません');const {data,error}=await client.auth.getSession();if(error)throw error;session=data.session;if(!session)throw Error('先にログインしてください');return session}
+async function cloudDoc(k){const {data,error}=await client.from('shared_documents').select('document_key,revision,updated_at,payload').eq('document_key',k).maybeSingle();if(error)throw error;return data}
+$('inspect').onclick=async()=>{try{await currentSession();const field=localStorage.getItem('genbaThreeModule_v1'),invoice=localStorage.getItem('koujiAppData');let fieldObj=null,invoiceObj=null;if(field)fieldObj=JSON.parse(field);if(invoice)invoiceObj=JSON.parse(invoice);const [fc,ic]=await Promise.all([cloudDoc('field_data'),cloudDoc('invoice_data')]);preview={field,invoice,fc,ic};const summary={local端末:{現場データ:field?{文字数:field.length,現場件数:fieldObj?.projects?.length??'形式確認要'}:'なし',見積請求データ:invoice?{文字数:invoice.length,工事項目件数:invoiceObj?.items?.length??'形式確認要',見積履歴件数:invoiceObj?.jobs?.length??'形式確認要',法人登録件数:invoiceObj?.corporations?.length??0}:'なし'},クラウド:{現場データ:fc?{revision:fc.revision,更新日時:fc.updated_at}:'未登録',見積請求データ:ic?{revision:ic.revision,更新日時:ic.updated_at}:'未登録'}};setStatus('preview',JSON.stringify(summary,null,2));const pending=(!fc&&!!field)||(!ic&&!!invoice);$('migrate').disabled=!pending;if(!pending)setStatus('migrationStatus','新たに登録できる端末データはありません。クラウドの既存データは変更しません。');else setStatus('migrationStatus','空いている保存領域だけに初回登録できます。見積請求データは工事項目と会社設定を残し、テスト履歴・法人登録を除外します。')}catch(e){preview=null;$('migrate').disabled=true;setStatus('preview','確認できません：'+e.message)}};
+$('migrate').onclick=async()=>{if(!preview)return;const btn=$('migrate');btn.disabled=true;let keepDisabled=true;try{await currentSession();const [latestField,latestInvoice]=await Promise.all([cloudDoc('field_data'),cloudDoc('invoice_data')]);if((preview.field&&latestField)||(preview.invoice&&latestInvoice)){preview=null;$('migrate').disabled=true;throw Error('確認後にクラウド側のデータが作成されました。上書き防止のため移行を中止しました。「移行前データとクラウドを確認」から再確認してください。');}const candidates=[['field_data',preview.field,latestField],['invoice_data',preview.invoice,latestInvoice]].filter(([k,raw,existing])=>!!raw&&!existing);if(!candidates.length)throw Error('移行対象がありません。');const description=candidates.map(([k,raw])=>k==='field_data'?'現場データ（'+((JSON.parse(raw)?.projects||[]).length)+'現場）':'見積請求データ（工事項目・会社設定。見積履歴・法人登録は除外）').join('\n');if(!confirm('初回移行を実行します。\n\n'+description+'\n\n事前に現場データと見積請求データのバックアップを保存済みですか？\nクラウドの空き領域だけに登録します。端末内データは削除しません。')){keepDisabled=false;return;}const results=[];for(const [k,raw] of candidates){const parsed=JSON.parse(raw);if(k==='invoice_data'){if(!Array.isArray(parsed.items)||!Array.isArray(parsed.jobs))throw Error('見積請求データの形式を確認できません。元データは変更していません。');parsed.jobs=[];parsed.corporations=[];}const {data,error}=await client.rpc('save_shared_document',{p_document_key:k,p_payload:parsed,p_expected_revision:0});if(error)throw Error(k+'の登録に失敗：'+error.message);results.push(k+' 登録済み revision '+(data?.[0]?.revision??'?'))}preview=null;setStatus('migrationStatus','初回登録結果：\n'+results.join('\n')+'\n\n端末内データは削除していません。別端末でログインし、件数・内容を照合してください。');$('migrate').disabled=true;}catch(e){setStatus('migrationStatus','移行エラー：'+e.message+'\n端末内データは保持されています。');}finally{btn.disabled=keepDisabled&&!!preview;}};
+(function init(){const c=cfg();$('url').value=c.url;$('key').value=c.key;connect();if(client){if(!localStorage.getItem(CONFIG_KEY))setStatus('configStatus','標準のSupabase接続先を使用中（必要なら「接続設定を保存」でこの端末に保存できます）。');client.auth.getSession().then(({data})=>{session=data.session;if(session)setStatus('authStatus','ログイン中：'+session.user.email)})}})();
+</script></body></html>
