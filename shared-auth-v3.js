@@ -5,7 +5,7 @@
   'use strict';
   const CONFIG_KEY='koujiSupabaseConfig_v1';
   const css=`
-  #kouji-auth-gate{position:fixed;inset:0;z-index:99999;background:#f3f5f8;display:flex;align-items:center;justify-content:center;padding:18px;font-family:system-ui,-apple-system,"Noto Sans JP",sans-serif}
+  #kouji-auth-gate{position:fixed;inset:0;z-index:99999;background:#f3f5f8;display:none;align-items:center;justify-content:center;padding:18px;font-family:system-ui,-apple-system,"Noto Sans JP",sans-serif}
   #kouji-auth-gate .box{width:min(100%,430px);background:#fff;border:1px solid #d8e0e8;border-radius:16px;padding:22px;box-shadow:0 8px 32px #10203018}
   #kouji-auth-gate h2{margin:0 0 8px;font-size:21px;color:#172033}
   #kouji-auth-gate p{font-size:14px;line-height:1.65;color:#526174}
@@ -50,15 +50,17 @@
     hide();return true;
   }
   async function init(){
-    show();
     try{
       const c=getConfig();
       if(!c||!c.url||!c.key){$('kouji-auth-config').textContent='Supabase接続設定がありません。ホーム画面の「共有設定」で設定してください。';status('接続設定が必要です。',true);return}
       $('kouji-auth-config').textContent='全端末共通の接続先：'+c.url+(hasDifferentSavedConfig()?'\nこのブラウザーに旧接続設定が残っていますが、共通接続先を優先しています。':'');
       await loadSdk();
       client=window.supabase.createClient(c.url,c.key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
-      try{if(await verifySession())return;status('メールアドレスとパスワードでログインしてください。')}catch(e){status('メンバー確認：'+e.message,true)}
-    }catch(e){status(e.message||String(e),true)}
+      try{
+        if(await verifySession())return;
+        status('メールアドレスとパスワードでログインしてください。');show();
+      }catch(e){status('メンバー確認：'+e.message,true);show();}
+    }catch(e){status(e.message||String(e),true);show()}
   }
   $('kouji-auth-login').onclick=async()=>{
     if(busy||!client){if(!client)status('接続設定を確認できません。共有設定を開いてください。',true);return}
