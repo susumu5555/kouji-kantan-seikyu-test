@@ -944,7 +944,7 @@ async function collectPdfBackupFiles(){
    }
   }
   if(!blob){missing.push((meta.fileName||meta.id)+'（ID: '+meta.id+'）'+(tried.length?'／確認した保存先: '+tried.join('、'):'／端末・クラウドともに取得不可'));continue;}
-  files.push({id:meta.id,fileName:meta.fileName||'現場写真.pdf',mimeType:'application/pdf',base64:await blobToBase64(blob)});
+  files.push({id:meta.id,fileName:meta.fileName||'現場写真.pdf',mimeType:'application/pdf',blob});
  }
  if(missing.length)throw Error('写真PDF '+missing.length+'件の実ファイルが見つからないため、完全なZIPバックアップを作成できません。\\n'+missing.join('\\n')+'\\nPDFの保存先または元ファイルを確認してください。');
  return files;
@@ -952,12 +952,21 @@ async function collectPdfBackupFiles(){
 function zipCrc32(bytes){let crc=0xffffffff;for(let i=0;i<bytes.length;i++){crc^=bytes[i];for(let j=0;j<8;j++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}return(crc^0xffffffff)>>>0;}
 function zipDosDateTime(date=new Date()){const year=Math.max(1980,date.getFullYear());return{time:(date.getHours()<<11)|(date.getMinutes()<<5)|(Math.floor(date.getSeconds()/2)),date:((year-1980)<<9)|((date.getMonth()+1)<<5)|date.getDate()};}
 function zipU16(v,o,n){v.setUint16(o,n,true)}function zipU32(v,o,n){v.setUint32(o,n>>>0,true)}
+async function zipCrc32Blob(blob){
+ let crc=0xffffffff;
+ for(let offset=0;offset<blob.size;offset+=1024*1024){const chunk=new Uint8Array(await blob.slice(offset,offset+1024*1024).arrayBuffer());for(let i=0;i<chunk.length;i++){crc^=chunk[i];for(let j=0;j<8;j++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}}
+ return(crc^0xffffffff)>>>0;
+}
 async function createStoredZip(entries){
  const encoder=new TextEncoder(),locals=[],centrals=[];let offset=0;
- for(const entry of entries){const name=encoder.encode(entry.name),data=entry.data instanceof Uint8Array?entry.data:new Uint8Array(await entry.data.arrayBuffer());if(name.length>65535||data.length>0xffffffff||offset>0xffffffff)throw Error('ZIP形式の上限を超えています');
- const crc=zipCrc32(data),dt=zipDosDateTime(),local=new Uint8Array(30+name.length),lv=new DataView(local.buffer);
- zipU32(lv,0,0x04034b50);zipU16(lv,4,20);zipU16(lv,6,0x0800);zipU16(lv,8,0);zipU16(lv,10,dt.time);zipU16(lv,12,dt.date);zipU32(lv,14,crc);zipU32(lv,18,data.length);zipU32(lv,22,data.length);zipU16(lv,26,name.length);zipU16(lv,28,0);local.set(name,30);locals.push(local,data);
- const central=new Uint8Array(46+name.length),cv=new DataView(central.buffer);zipU32(cv,0,0x02014b50);zipU16(cv,4,20);zipU16(cv,6,20);zipU16(cv,8,0x0800);zipU16(cv,10,0);zipU16(cv,12,dt.time);zipU16(cv,14,dt.date);zipU32(cv,16,crc);zipU32(cv,20,data.length);zipU32(cv,24,data.length);zipU16(cv,28,name.length);zipU16(cv,30,0);zipU16(cv,32,0);zipU16(cv,34,0);zipU16(cv,36,0);zipU32(cv,38,0);zipU32(cv,42,offset);central.set(name,46);centrals.push(central);offset+=local.length+data.length;}
+ for(const entry of entries){
+  const name=encoder.encode(entry.name),data=entry.data instanceof Blob?entry.data:(entry.data instanceof Uint8Array?new Blob([entry.data]):new Blob([entry.data]));
+  const size=data.size;if(name.length>65535||size>0xffffffff||offset>0xffffffff)throw Error('ZIP形式の上限を超えています');
+  const crc=await zipCrc32Blob(data),dt=zipDosDateTime(),local=new Uint8Array(30+name.length),lv=new DataView(local.buffer);
+  zipU32(lv,0,0x04034b50);zipU16(lv,4,20);zipU16(lv,6,0);zipU16(lv,8,0);zipU16(lv,10,dt.time);zipU16(lv,12,dt.date);zipU32(lv,14,crc);zipU32(lv,18,size);zipU32(lv,22,size);zipU16(lv,26,name.length);zipU16(lv,28,0);local.set(name,30);locals.push(local,data);
+  const central=new Uint8Array(46+name.length),cv=new DataView(central.buffer);zipU32(cv,0,0x02014b50);zipU16(cv,4,20);zipU16(cv,6,20);zipU16(cv,8,0x0800);zipU16(cv,10,0);zipU16(cv,12,dt.time);zipU16(cv,14,dt.date);zipU32(cv,16,crc);zipU32(cv,20,size);zipU32(cv,24,size);zipU16(cv,28,name.length);zipU16(cv,30,0);zipU16(cv,32,0);zipU16(cv,34,0);zipU16(cv,36,0);zipU32(cv,38,0);zipU32(cv,42,offset);central.set(name,46);centrals.push(central);
+  offset+=local.length+size;if(offset>1024*1024*1024)throw Error('バックアップが1GBを超えました。写真PDFを整理してから再度作成してください。');
+ }
  const centralOffset=offset,centralSize=centrals.reduce((n,x)=>n+x.length,0);if(entries.length>65535||centralOffset+centralSize>0xffffffff)throw Error('ZIP形式の上限を超えています');
  const end=new Uint8Array(22),ev=new DataView(end.buffer);zipU32(ev,0,0x06054b50);zipU16(ev,4,0);zipU16(ev,6,0);zipU16(ev,8,entries.length);zipU16(ev,10,entries.length);zipU32(ev,12,centralSize);zipU32(ev,16,centralOffset);zipU16(ev,20,0);return new Blob([...locals,...centrals,end],{type:'application/zip'});
 }
@@ -1024,7 +1033,7 @@ async function downloadCombinedBackup(){
   if((fieldSnapshot.pdfs||[]).length!==pdfFiles.length)throw Error('写真PDFの管理情報と実ファイル数が一致しません。完全なバックアップを作成できません。');
   const backup={format:'kouji-combined-backup',version:2,createdAt:new Date().toISOString(),appVersion:'v266',source:{fieldRevision:Number(fieldDoc.revision),invoiceRevision:cloudInvoiceRevision,fieldHadPendingLocalChanges:pendingField},data:{fieldData:fieldSnapshot,invoiceData:invoiceDoc.payload}};
   const encoder=new TextEncoder(),entries=[{name:'data.json',data:encoder.encode(JSON.stringify(backup))},{name:'README.txt',data:encoder.encode('工事管理アプリ 統合バックアップ\\n\\ndata.json：現場・見積請求データ\\npdfs/：写真PDFの実ファイル\\n\\nこのZIPはデータバックアップです。通常画面で操作するには、工事管理アプリの「共有設定」から復元してください。') }];
-  for(const pdf of pdfFiles){const binary=atob(pdf.base64),bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);entries.push({name:'pdfs/'+pdf.id+'.pdf',data:bytes});}
+  for(const pdf of pdfFiles)entries.push({name:'pdfs/'+pdf.id+'.pdf',data:pdf.blob});
   const blob=await createStoredZip(entries),url=URL.createObjectURL(blob),a=document.createElement('a'),d=new Date(),stamp=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('');
   a.href=url;a.download='工事管理_統合バックアップ_'+stamp+'.zip';a.style.display='none';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
   if(status)status.textContent='統合バックアップを作成しました。現場 '+fieldSnapshot.projects.length+'件・見積履歴 '+(invoiceDoc.payload.jobs||[]).length+'件・写真PDF '+pdfFiles.length+'件を含みます。'+(pendingField?'（端末側の未同期変更も含めて保存）':'')+' ダウンロードフォルダを確認してください。';return true;
@@ -1036,7 +1045,7 @@ async function downloadFieldBackup(auto=false){
   if(status)status.textContent='写真PDFの実ファイルを集めてZIPを作成しています。画面を閉じないでください。';
   const pdfFiles=await collectPdfBackupFiles(),backup={format:'kouji-field-backup',version:3,createdAt:new Date().toISOString(),appVersion:'v232',data:cloneFieldData(db)};
   const encoder=new TextEncoder(),entries=[{name:'data.json',data:encoder.encode(JSON.stringify(backup))}];
-  for(const pdf of pdfFiles){const binary=atob(pdf.base64),bytes=new Uint8Array(binary.length);for(let i=0;i<binary.length;i++)bytes[i]=binary.charCodeAt(i);entries.push({name:'pdfs/'+pdf.id+'.pdf',data:bytes});}
+  for(const pdf of pdfFiles)entries.push({name:'pdfs/'+pdf.id+'.pdf',data:pdf.blob});
   const blob=await createStoredZip(entries),url=URL.createObjectURL(blob),a=document.createElement('a'),d=new Date(),stamp=[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('');
   a.href=url;a.download='工事管理_現場バックアップ_'+stamp+'.zip';a.style.display='none';document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);
   if(auto)localStorage.setItem(FIELD_BACKUP_LAST_KEY,String(Date.now()));
