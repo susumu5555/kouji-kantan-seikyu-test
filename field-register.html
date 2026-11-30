@@ -958,8 +958,9 @@ async function zipCrc32Blob(blob){
  return(crc^0xffffffff)>>>0;
 }
 async function createStoredZip(entries){
- const encoder=new TextEncoder(),locals=[],centrals=[];let offset=0;
+ const encoder=new TextEncoder(),locals=[],centrals=[],names=new Set();let offset=0;
  for(const entry of entries){
+  if(!entry||typeof entry.name!=='string'||!entry.name||names.has(entry.name))throw Error('ZIP内のファイル名が空、または重複しています');names.add(entry.name);
   const name=encoder.encode(entry.name),data=entry.data instanceof Blob?entry.data:(entry.data instanceof Uint8Array?new Blob([entry.data]):new Blob([entry.data]));
   const size=data.size;if(name.length>65535||size>0xffffffff||offset>0xffffffff)throw Error('ZIP形式の上限を超えています');
   const crc=await zipCrc32Blob(data),dt=zipDosDateTime(),local=new Uint8Array(30+name.length),lv=new DataView(local.buffer);
@@ -977,7 +978,7 @@ async function readStoredZip(file){
  for(let p=Math.max(0,bytes.length-65557);p<=bytes.length-22;p++){if(view.getUint32(p,true)===0x06054b50)eocd=p;}
  if(eocd<0)throw Error('ZIPの終了情報が見つかりません');
  if(view.getUint16(eocd+4,true)!==0||view.getUint16(eocd+6,true)!==0)throw Error('複数ディスク形式のZIPには対応していません');
- const count=view.getUint16(eocd+10,true),centralSize=view.getUint32(eocd+12,true),centralOffset=view.getUint32(eocd+16,true);
+ const count=view.getUint16(eocd+10,true),entriesOnDisk=view.getUint16(eocd+8,true),centralSize=view.getUint32(eocd+12,true),centralOffset=view.getUint32(eocd+16,true);if(entriesOnDisk!==count)throw Error('ZIPのファイル数情報が一致しません');
  if(count===0xffff||centralSize===0xffffffff||centralOffset===0xffffffff)throw Error('ZIP64形式には対応していません');
  if(count>10000)throw Error('ZIP内のファイル数が上限（10,000件）を超えています');
  if(centralOffset+centralSize>eocd||centralOffset>bytes.length)throw Error('ZIPのファイル一覧の位置が不正です');
@@ -996,10 +997,11 @@ async function readStoredZip(file){
   if(localFlags!==flags||localMethod!==method)throw Error('ZIP内のヘッダー情報が一致しません：'+name);
   const localName=new TextDecoder().decode(bytes.slice(localOffset+30,localOffset+30+localNameLen));if(localName!==name)throw Error('ZIP内のファイル名が一致しません');
   const start=localOffset+30+localNameLen+localExtraLen,end=start+size;if(start>bytes.length||end>bytes.length)throw Error('ZIP内のファイルが途中で切れています：'+name);
+  if(end>centralOffset)throw Error('ZIP内のファイルデータが一覧領域と重なっています：'+name);
   const content=bytes.slice(start,end);if(zipCrc32(content)!==crc)throw Error('ZIP内のファイルが破損しています：'+name);
   files.set(name,content);p+=46+nameLen+extraLen+commentLen;
  }
- if(p>centralOffset+centralSize)throw Error('ZIPのファイル一覧の長さが不正です');
+ if(p!==centralOffset+centralSize)throw Error('ZIPのファイル一覧の長さが一致しません');
  return files;
 }
 async function parseFieldBackupFile(file){if(!String(file.name||'').toLowerCase().endsWith('.zip'))return JSON.parse(await file.text());const files=await readStoredZip(file),raw=files.get('data.json');if(!raw)throw Error('ZIP内にdata.jsonがありません');const parsed=JSON.parse(new TextDecoder().decode(raw));if(!['kouji-field-backup','kouji-combined-backup'].includes(parsed?.format))throw Error('工事管理アプリのZIPバックアップではありません');const allowed=parsed.format==='kouji-combined-backup'?[1,2]:[1,2,3];if(!allowed.includes(Number(parsed.version)))throw Error('このバックアップ形式のバージョンには対応していません：'+String(parsed.version));const pdfFiles=[],pdfMetadata=parsed.format==='kouji-combined-backup'?parsed.data?.fieldData?.pdfs:parsed.data?.pdfs;for(const meta of(Array.isArray(pdfMetadata)?pdfMetadata:[])){if(!meta||typeof meta.id!=='string'||!meta.id)throw Error('写真PDFの管理情報に不正なIDがあります');const bytes=files.get('pdfs/'+meta.id+'.pdf');if(!bytes)continue;pdfFiles.push({id:meta.id,fileName:meta.fileName||'現場写真.pdf',mimeType:'application/pdf',blob:new Blob([bytes],{type:'application/pdf'})});}return{...parsed,pdfFiles};}
