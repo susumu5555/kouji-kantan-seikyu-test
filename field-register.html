@@ -888,8 +888,10 @@ async function cleanupUnusablePdfMetadata(ids){
  }catch(error){throw error;}
 }
 async function collectPdfBackupFiles(){
- const files=[],missing=[],cloud=window.KoujiCloud;
+ const files=[],missing=[],cloud=window.KoujiCloud,seenIds=new Set();
  for(const meta of (db.pdfs||[])){
+  if(!meta||!/^[A-Za-z0-9_-]+$/.test(String(meta.id||''))||seenIds.has(String(meta.id)))throw Error('写真PDFのIDが未設定・重複、またはZIPに使用できない形式です。現場の写真PDF一覧を確認してください。');
+  seenIds.add(String(meta.id));
   let record=await getPdfRecord(meta.id),blob=await pdfBlobIsUsable(record?.blob)?record.blob:null;const tried=[];
   if(!blob&&cloud?.ready){
    const userId=cloud.user.id,projectId=meta.projectId,id=String(meta.id||'');
