@@ -1285,9 +1285,10 @@ $('saveLedgerProjectDetails').addEventListener('click',async()=>{
   else status.textContent='現場情報を保存し、クラウド同期しました。';
  }catch(error){
   db=before;try{localStorage.setItem(key,JSON.stringify(before));}catch(_){}
-  $('ledgerCustomer').value=project.customer||'';
-  $('ledgerAddress').value=project.address||'';
-  $('ledgerAssignee').value=project.assignee||'';
+  const restoredProject=db.projects.find(x=>x.id===projectId);
+  $('ledgerCustomer').value=restoredProject?.customer||'';
+  $('ledgerAddress').value=restoredProject?.address||'';
+  $('ledgerAssignee').value=restoredProject?.assignee||'';
   status.textContent='保存できませんでした。入力内容は変更前に戻しました：'+(error.message||error);
  }finally{ledgerProjectDetailsBusy=false;button.disabled=false;button.textContent='現場情報を保存';}
 });
