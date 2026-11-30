@@ -24,7 +24,7 @@ button{font:inherit;color:inherit;cursor:pointer}
 </style>
 </head>
 <body>
-<header><div class="header-inner"><h1>工事管理アプリ</h1><span class="build-version">開発版 v270</span></div></header>
+<header><div class="header-inner"><h1>工事管理アプリ</h1><span class="build-version">開発版 v272</span></div></header>
 <main>
 <button class="new" type="button" data-feature="現場登録">＋ 新規現場登録</button>
 <section class="grid" aria-label="メニュー">
@@ -108,7 +108,17 @@ document.querySelectorAll('[data-feature]').forEach(button=>{
 </script>
 <script>
 if('serviceWorker' in navigator && location.protocol==='https:'){
- window.addEventListener('load',()=>navigator.serviceWorker.register('./service-worker.js',{updateViaCache:'none'}).then(reg=>reg.update()).catch(error=>console.warn('Service worker update failed',error)));
+ let reloadedAfterWorkerUpdate=false;
+ navigator.serviceWorker.addEventListener('controllerchange',()=>{
+  if(reloadedAfterWorkerUpdate)return;
+  reloadedAfterWorkerUpdate=true;
+  location.reload();
+ });
+ window.addEventListener('load',()=>{
+  navigator.serviceWorker.register('./service-worker.js',{updateViaCache:'none'})
+   .then(reg=>reg.update())
+   .catch(error=>console.warn('Service worker update failed',error));
+ });
 }
 </script></body>
 </html>
