@@ -1047,7 +1047,11 @@ async function downloadCombinedBackup(){
  try{
   if(status)status.textContent='現場・見積請求データの同期状態と写真PDFを確認しています…';
   const cloud=window.KoujiCloud;if(!cloud?.ready)throw Error('共有ログインを確認できません。共有設定からログインしてください。');
-  if(!fieldCloudReady)throw Error('現場データの同期状態を確認できません。同期診断で確認してからバックアップしてください。');
+  if(!fieldCloudReady){
+   const diag=fieldSyncDiagnostics||{};
+   const details=['状態：'+(diag.status||'不明'),'端末revision：'+(diag.localRevision??'不明'),'クラウドrevision：'+(diag.cloudRevision??'不明'),diag.conflicts?.length?'競合：'+diag.conflicts.join('、'):'',diag.backupKey?'端末退避データ：'+diag.backupKey:''].filter(Boolean).join(' / ');
+   throw Error('現場データの同期状態を確認できません。'+details+'。同期診断で確認してからバックアップしてください。');
+  }
   const {data:fieldDoc,error:fieldError}=await cloud.client.from('shared_documents').select('revision,payload').eq('document_key','field_data').maybeSingle();
   if(fieldError)throw fieldError;if(!fieldDoc?.payload)throw Error('クラウド上の現場データが見つかりません。');
   const pendingField=localStorage.getItem(FIELD_PENDING_KEY)==='1';
