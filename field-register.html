@@ -929,6 +929,7 @@ async function deleteUnresolvedPdfTestData(){
  const auto=await autoRepairMissingPdfsFromCloud();
  const scan=await scanUnusablePdfMetadata(),targets=scan.unusable;
  if(!targets.length)return{auto,recsRemoved:0,cloudFilesRemoved:0,files:[]};
+ const inventory=await scanCloudPdfInventory(cloud);if(inventory.errors?.length)throw Error('クラウド全体の一覧取得に失敗したため、ファイル削除は中止しました。');
  const targetIds=new Set(targets.map(x=>String(x.id))),targetProjects=new Set(targets.map(x=>String(x.projectId||'')));
  const allMeta=db.pdfs||[],referenced=new Set();
  for(const meta of allMeta){
@@ -940,7 +941,6 @@ async function deleteUnresolvedPdfTestData(){
   referenced.add(folder+'/'+String(meta.id));
   for(const obj of inventory.objects){if(obj.folder===folder&&(obj.name===String(meta.id)+'.pdf'||obj.name===String(meta.id)||obj.name.startsWith(String(meta.id)+'.pdf#')||obj.name.startsWith(String(meta.id)+'#')))referenced.add(obj.path);}
  }
- const inventory=await scanCloudPdfInventory(cloud);if(inventory.errors?.length)throw Error('クラウド全体の一覧取得に失敗したため、ファイル削除は中止しました。');
  const folders=new Set([...targetProjects].filter(p=>p&&p!=='undefined'&&p!=='null').map(p=>String(cloud.user.id)+'/'+p));
  const orphanPaths=inventory.objects.filter(x=>folders.has(x.folder)&&!referenced.has(x.path)).map(x=>x.path);
  const original=cloneFieldData(db),ids=new Set(targets.map(x=>String(x.id)));
