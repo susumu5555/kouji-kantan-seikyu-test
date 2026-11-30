@@ -938,9 +938,10 @@ async function deleteUnresolvedPdfTestData(){
   const folder=String(cloud.user.id)+'/'+String(meta.projectId||'');
   referenced.add(folder+'/'+String(meta.id)+'.pdf');
   referenced.add(folder+'/'+String(meta.id));
+  for(const obj of inventory.objects){if(obj.folder===folder&&(obj.name===String(meta.id)+'.pdf'||obj.name===String(meta.id)||obj.name.startsWith(String(meta.id)+'.pdf#')||obj.name.startsWith(String(meta.id)+'#')))referenced.add(obj.path);}
  }
  const inventory=await scanCloudPdfInventory(cloud);if(inventory.errors?.length)throw Error('クラウド全体の一覧取得に失敗したため、ファイル削除は中止しました。');
- const folders=new Set([...targetProjects].map(p=>String(cloud.user.id)+'/'+p));
+ const folders=new Set([...targetProjects].filter(p=>p&&p!=='undefined'&&p!=='null').map(p=>String(cloud.user.id)+'/'+p));
  const orphanPaths=inventory.objects.filter(x=>folders.has(x.folder)&&!referenced.has(x.path)).map(x=>x.path);
  const original=cloneFieldData(db),ids=new Set(targets.map(x=>String(x.id)));
  db.pdfs=(db.pdfs||[]).filter(x=>!ids.has(String(x.id)));
