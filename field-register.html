@@ -1268,6 +1268,8 @@ document.getElementById('fieldRestoreFile')?.addEventListener('change',async eve
   let currentInvoicePayload=null;if(isCombined){const currentInvoice=await cloud.client.from('shared_documents').select('revision,payload').eq('document_key','invoice_data').maybeSingle();if(currentInvoice.error)throw currentInvoice.error;if(!currentInvoice.data?.payload)throw Error('現在の見積・請求データを確認できません。復元を中止しました。');currentInvoicePayload=currentInvoice.data.payload;invoiceRollback={payload:currentInvoicePayload,revision:Number(currentInvoice.data.revision),savedRevision:null};}
   const selection=await buildSelectableRestore(currentField.data.payload,backup,currentInvoicePayload,invoiceIncoming,pdfFiles);if(!selection)return;
   if(selection.selectedCount===0){status.textContent='取り込む差分はありません。現在のデータは変更していません。';return;}
+  const mergedProjectIds=new Set((selection.field.projects||[]).map(x=>String(x.id)));
+  for(const key of ['visits','dimensions','schedules','pdfs'])for(const item of (selection.field[key]||[])){if(item?.projectId&&!mergedProjectIds.has(String(item.projectId)))throw Error('復元対象の'+key+'に保存先現場がありません：'+String(item.id||item.projectId)+'。現場も選択してからやり直してください。');}
   const restored=selection.field,invoiceSelected=selection.invoice,selectedPdfFiles=pdfFiles.filter(x=>selection.selectedPdfIds.has(String(x.id)));
   const restoreEpoch='restore-'+Date.now()+'-'+Math.random().toString(36).slice(2,10);restored.__restoreEpoch=restoreEpoch;const counts=fieldDataCounts(restored);
   if(!confirm('【差分選択復元】選択した差分 '+selection.selectedCount+'件を取り込みます。現在だけにあるデータは保持し、削除は行いません。\\n\\n復元後：現場 '+counts.projects+'件／訪問 '+counts.visits+'件／寸法 '+counts.dimensions+'件／予定 '+counts.schedules+'件／写真PDF '+counts.pdfs+'件／PDF実ファイル '+selectedPdfFiles.length+'件\\n\\n実行しますか？'))return;
