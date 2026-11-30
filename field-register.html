@@ -1847,9 +1847,8 @@ async function takeRestoreTransferFile(){
    const ok=await downloadCombinedBackup();window.parent.postMessage({type:'kouji-combined-backup-result',ok},location.origin);return;
   }
   if(backupParams.get('backupOnly')==='1'){
-  const cloud=await window.KoujiCloudReady;
-  if(!cloud?.ready)throw Error('クラウド認証を確認できません。共有設定でログインしてください。');
-  const ok=await downloadFieldBackup(false);
+  await initializeFieldCloud();
+  const ok=await downloadCombinedBackup();
   window.parent.postMessage({type:'kouji-backup-result',ok},location.origin);
   return;
  }
