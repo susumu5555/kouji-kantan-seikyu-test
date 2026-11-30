@@ -38,14 +38,16 @@ button.danger{background:#fff0ef;color:#a3342b;border:1px solid #f0cbc7;border-r
 .project-card-date{display:flex;justify-content:flex-end}
 .project-card-actions-row{grid-column:1/-1;display:flex;align-items:center;justify-content:space-between;gap:12px}
 .project-card-left-actions,.project-card-status-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin:0}
+.complete-action{background:#dff2e4;color:#1b6538;border:1px solid #b7dfc0;border-radius:10px;padding:11px 14px;font-weight:750}
 @media(max-width:560px){
  .project-card{grid-template-columns:minmax(0,1fr);gap:10px}
  .project-card-date{justify-content:flex-start}
  .project-card-actions-row{grid-column:1;flex-wrap:wrap;justify-content:flex-start;gap:7px}
  .project-card-left-actions{gap:6px;flex-wrap:nowrap;min-width:0}
  .project-card-left-actions button{flex:0 1 auto;min-width:0;white-space:nowrap;padding:9px 10px;font-size:13px}
- .project-card-status-actions{gap:7px}
+ .project-card-status-actions{display:flex;flex-direction:column;align-items:flex-start;gap:9px}
  .project-card-status-actions button{flex:0 1 auto}
+ .project-card-status-actions .danger{margin-top:0}
 }
 .item strong{font-size:15px}.sub{font-size:12px;color:var(--muted);line-height:1.6;margin-top:4px}
 .pill{font-size:11px;background:#edf3f6;color:#31566b;border-radius:20px;padding:4px 8px;white-space:nowrap}
@@ -1205,7 +1207,7 @@ function renderProjects(){
  const pageItems=filtered.slice(from,from+PROJECTS_PER_PAGE);
  $('projectList').innerHTML=pageItems.length?pageItems.map(p=>{
   const completion=p.completedDate|| (p.completedAt?new Date(p.completedAt).toLocaleDateString('sv-SE'):'');
-  return `<div class="item project-card"><div class="project-card-main"><div class="project-card-heading"><strong>${esc(p.name)}</strong><span class="pill">ID：${esc(p.managementNo||'番号未設定')}</span></div><div class="sub">${esc(p.customer)}　${esc(p.address)}<br>現場担当者：${esc(p.assignee||'未設定')}<br>登録：${new Date(p.createdAt).toLocaleDateString('ja-JP')}${showCompleted&&completion?'<br>工事完了日：'+esc(completion.replaceAll('-','/')):''}</div></div><div class="project-card-date"><div class="construction-date-badge"><span class="construction-date-label">工事日</span><strong>${esc(p.workDate?(p.workDate.replaceAll('-','/')+(p.workDateEnd&&p.workDateEnd!==p.workDate?' ～ '+p.workDateEnd.replaceAll('-','/') :'')):'未定')}</strong></div></div><div class="project-card-actions-row"><div class="project-card-left-actions"><button class="secondary" onclick="openLedger('${p.id}')">工事台帳</button><button class="primary" type="button" onclick="openProjectEstimate('${p.id}')">見積作成</button>${projectEstimateIds.has(String(p.id))?'<button class="secondary" type="button" onclick="openProjectEstimates(\''+esc(p.id)+'\')">見積書表示</button>':''}</div><div class="project-card-status-actions"><button class="secondary" onclick="toggleCompleted('${p.id}')">${showCompleted?'未完了に戻す':'工事完了にする'}</button><button class="danger" onclick="deleteProject('${p.id}')">現場を削除</button></div></div></div>`;
+  return `<div class="item project-card"><div class="project-card-main"><div class="project-card-heading"><strong>${esc(p.name)}</strong><span class="pill">ID：${esc(p.managementNo||'番号未設定')}</span></div><div class="sub">${esc(p.customer)}　${esc(p.address)}<br>現場担当者：${esc(p.assignee||'未設定')}<br>登録：${new Date(p.createdAt).toLocaleDateString('ja-JP')}${showCompleted&&completion?'<br>工事完了日：'+esc(completion.replaceAll('-','/')):''}</div></div><div class="project-card-date"><div class="construction-date-badge"><span class="construction-date-label">工事日</span><strong>${esc(p.workDate?(p.workDate.replaceAll('-','/')+(p.workDateEnd&&p.workDateEnd!==p.workDate?' ～ '+p.workDateEnd.replaceAll('-','/') :'')):'未定')}</strong></div></div><div class="project-card-actions-row"><div class="project-card-left-actions"><button class="secondary" onclick="openLedger('${p.id}')">工事台帳確認</button><button class="secondary" type="button" onclick="openProjectEstimate('${p.id}')">見積作成</button>${projectEstimateIds.has(String(p.id))?'<button class="secondary" type="button" onclick="openProjectEstimates(\''+esc(p.id)+'\')">見積書表示</button>':''}</div><div class="project-card-status-actions"><button class="complete-action" onclick="toggleCompleted('${p.id}')">${showCompleted?'未完了に戻す':'工事完了にする'}</button><button class="danger" onclick="deleteProject('${p.id}')">現場を削除</button></div></div></div>`;
  }).join(''):`<div class="empty">${showCompleted?'完了した現場はありません。':'未完了の現場はありません。'}</div>`;
  const end=Math.min(from+PROJECTS_PER_PAGE,total);
  $('projectPagination').innerHTML=total?`<span class="small" style="align-self:center">${from+1}～${end}件 / 全${total}件　（${projectPage}/${pageCount}ページ）</span><button class="secondary" ${projectPage===1?'disabled':''} onclick="changeProjectPage(-1)">前へ</button><button class="secondary" ${projectPage===pageCount?'disabled':''} onclick="changeProjectPage(1)">次へ</button>`:'';
