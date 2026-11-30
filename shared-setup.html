@@ -268,7 +268,7 @@ let adminBulkClearBusy=false;
 function getArrayCount(payload,key){return Array.isArray(payload?.[key])?payload[key].length:0;}
 function isBuiltinItem(item){
  const id=String(item?.id||'');
- return /^d\\d+$/.test(id)||/^sample_(antenna|eco)_\\d+$/.test(id);
+ return /^d\d+$/.test(id)||/^sample_(antenna|eco)_\d+$/.test(id);
 }
 async function refreshAdminBulkClearAccess(){
  const panel=$('adminBulkClearPanel');
