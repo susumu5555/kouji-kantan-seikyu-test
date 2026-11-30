@@ -963,7 +963,7 @@ async function createStoredZip(entries){
   const name=encoder.encode(entry.name),data=entry.data instanceof Blob?entry.data:(entry.data instanceof Uint8Array?new Blob([entry.data]):new Blob([entry.data]));
   const size=data.size;if(name.length>65535||size>0xffffffff||offset>0xffffffff)throw Error('ZIP形式の上限を超えています');
   const crc=await zipCrc32Blob(data),dt=zipDosDateTime(),local=new Uint8Array(30+name.length),lv=new DataView(local.buffer);
-  zipU32(lv,0,0x04034b50);zipU16(lv,4,20);zipU16(lv,6,0);zipU16(lv,8,0);zipU16(lv,10,dt.time);zipU16(lv,12,dt.date);zipU32(lv,14,crc);zipU32(lv,18,size);zipU32(lv,22,size);zipU16(lv,26,name.length);zipU16(lv,28,0);local.set(name,30);locals.push(local,data);
+  zipU32(lv,0,0x04034b50);zipU16(lv,4,20);zipU16(lv,6,0x0800);zipU16(lv,8,0);zipU16(lv,10,dt.time);zipU16(lv,12,dt.date);zipU32(lv,14,crc);zipU32(lv,18,size);zipU32(lv,22,size);zipU16(lv,26,name.length);zipU16(lv,28,0);local.set(name,30);locals.push(local,data);
   const central=new Uint8Array(46+name.length),cv=new DataView(central.buffer);zipU32(cv,0,0x02014b50);zipU16(cv,4,20);zipU16(cv,6,20);zipU16(cv,8,0x0800);zipU16(cv,10,0);zipU16(cv,12,dt.time);zipU16(cv,14,dt.date);zipU32(cv,16,crc);zipU32(cv,20,size);zipU32(cv,24,size);zipU16(cv,28,name.length);zipU16(cv,30,0);zipU16(cv,32,0);zipU16(cv,34,0);zipU16(cv,36,0);zipU32(cv,38,0);zipU32(cv,42,offset);central.set(name,46);centrals.push(central);
   offset+=local.length+size;if(offset>1024*1024*1024)throw Error('バックアップが1GBを超えました。写真PDFを整理してから再度作成してください。');
  }
