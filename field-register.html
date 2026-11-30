@@ -1036,6 +1036,8 @@ async function downloadCombinedBackup(){
   const [fieldVerify,invoiceVerify]=await Promise.all([cloud.client.from('shared_documents').select('revision').eq('document_key','field_data').maybeSingle(),cloud.client.from('shared_documents').select('revision').eq('document_key','invoice_data').maybeSingle()]);
   if(fieldVerify.error)throw fieldVerify.error;if(invoiceVerify.error)throw invoiceVerify.error;
   if(Number(fieldVerify.data?.revision)!==Number(fieldDoc.revision)||Number(invoiceVerify.data?.revision)!==Number(invoiceDoc.revision))throw Error('バックアップ作成中に別端末でデータが更新されました。異なる時点のデータを混ぜないため、今回のバックアップは中止しました。少し待ってから再実行してください。');
+  if(localStorage.getItem(key)!==JSON.stringify(fieldSnapshot))throw Error('バックアップ作成中にこの端末の現場データが変更されました。変更後の内容を含めるため、もう一度バックアップしてください。');
+  if(localStorage.getItem('koujiAppData')!==localInvoiceRaw||Number(localStorage.getItem('koujiInvoiceCloudRevision_v1')||0)!==localInvoiceRevision)throw Error('バックアップ作成中にこの端末の見積・請求データが変更されました。変更後の内容を含めるため、もう一度バックアップしてください。');
   const backup={format:'kouji-combined-backup',version:2,createdAt:new Date().toISOString(),appVersion:'v268',source:{fieldRevision:Number(fieldDoc.revision),invoiceRevision:cloudInvoiceRevision,fieldHadPendingLocalChanges:pendingField},data:{fieldData:fieldSnapshot,invoiceData:invoiceDoc.payload}};
   const encoder=new TextEncoder(),entries=[{name:'data.json',data:encoder.encode(JSON.stringify(backup))},{name:'README.txt',data:encoder.encode('工事管理アプリ 統合バックアップ\\n\\ndata.json：現場・見積請求データ\\npdfs/：写真PDFの実ファイル\\n\\nこのZIPはデータバックアップです。通常画面で操作するには、工事管理アプリの「共有設定」から復元してください。') }];
   for(const pdf of pdfFiles)entries.push({name:'pdfs/'+pdf.id+'.pdf',data:pdf.blob});
