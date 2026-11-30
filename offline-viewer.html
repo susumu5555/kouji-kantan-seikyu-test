@@ -11,10 +11,19 @@
 const $=id=>document.getElementById(id);
 function esc(v){return String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
 function section(title,items,label){let out='<section class="panel"><h2>'+esc(title)+'（'+items.length+'件）</h2>';if(!items.length)out+='<p class="muted">データはありません</p>';for(const x of items){const name=x.name||x.fileName||x.title||x.customerName||x.id||'名称未設定';out+='<div class="item"><b>'+esc(name)+'</b><div class="muted">'+esc(label(x))+'</div></div>';}return out+'</section>';}
+let pdfObjectUrls=[];
 function render(b){if(!b||!['kouji-combined-backup','kouji-field-backup'].includes(b.format))throw Error('対応していないバックアップ形式です');const f=b.format==='kouji-combined-backup'?b.data?.fieldData:b.data;if(!f||!Array.isArray(f.projects))throw Error('現場データが見つかりません');let h='<section class="panel"><h2>バックアップ情報</h2><p>作成日時：'+esc(b.createdAt||'不明')+'</p><p>形式：'+esc(b.format)+' / version '+esc(b.version)+'</p><p class="muted">この画面は閲覧専用です。データの追加・変更・削除・保存・同期機能はありません。</p></section>';
 h+=section('現場',f.projects,x=>'顧客：'+(x.customerName||x.customer||'—')+' / 住所：'+(x.address||'—')+' / 工事日：'+(x.workDate||x.date||'—'));
-for(const [k,t] of [['visits','訪問履歴'],['dimensions','寸法記録'],['schedules','工事予定'],['pdfs','写真PDF']])h+=section(t,Array.isArray(f[k])?f[k]:[],x=>x.date||x.createdAt||x.fileName||x.projectId||'');
+for(const [k,t] of [['visits','訪問履歴'],['dimensions','寸法記録'],['schedules','工事予定']])h+=section(t,Array.isArray(f[k])?f[k]:[],x=>x.date||x.createdAt||x.projectId||'');
+const pdfs=Array.isArray(f.pdfs)?f.pdfs:[];
+h+='<section class="panel"><h2>写真PDF（'+pdfs.length+'件）</h2><p>展開したZIP内の pdfs フォルダにあるPDFを選択してください。ファイル名は「管理ID.pdf」です。複数選択できます。</p><input id="pdfFiles" type="file" accept=".pdf,application/pdf" multiple><p id="pdfStatus" class="muted">PDFファイル未選択</p>';
+for(const x of pdfs){const id=String(x.id||'');h+='<div class="item"><b>'+esc(x.fileName||id||'名称未設定')+'</b><div class="muted">ID：'+esc(id)+'</div><div data-pdf-id="'+esc(id)+'" class="pdfActions"><span class="muted">PDF未選択</span></div></div>';}
+h+='</section>';
 if(b.format==='kouji-combined-backup'){const inv=b.data?.invoiceData;if(inv){h+=section('見積・請求履歴',Array.isArray(inv.jobs)?inv.jobs:[],x=>(x.customerName||x.customer||'')+' / '+(x.date||x.createdAt||''));h+='<section class="panel"><h2>会社・請求設定</h2><pre>'+esc(JSON.stringify(inv.settings||{},null,2))+'</pre><h3>工事項目（'+(inv.items||[]).length+'件）</h3>'+((inv.items||[]).map(x=>'<div class="item">'+esc(x.name||x.title||'')+' / '+esc(x.price??'')+'</div>').join(''))+'</section>';}}
-$('content').innerHTML=h;}
+$('content').innerHTML=h;
+$('pdfFiles').addEventListener('change',e=>{for(const u of pdfObjectUrls)URL.revokeObjectURL(u);pdfObjectUrls=[];const files=Array.from(e.target.files||[]),byName=new Map(files.map(file=>[file.name.toLowerCase(),file]));let matched=0;
+for(const meta of pdfs){const id=String(meta.id||''),file=byName.get((id+'.pdf').toLowerCase()),target=Array.from(document.querySelectorAll('[data-pdf-id]')).find(el=>el.dataset.pdfId===id);if(!target)continue;if(!file){target.innerHTML='<span class="muted">未選択：'+esc(id)+'.pdf</span>';continue;}const url=URL.createObjectURL(file);pdfObjectUrls.push(url);matched++;target.innerHTML='<a href="'+url+'" target="_blank" rel="noopener">PDFを開く</a>　<a href="'+url+'" download="'+esc(meta.fileName||id+'.pdf')+'">ダウンロード</a>　<span class="muted">'+Math.round(file.size/1024)+' KB</span>';}
+$('pdfStatus').textContent=files.length+'ファイル選択／'+pdfs.length+'件中 '+matched+'件一致';});
+}
 $('dataFile').addEventListener('change',async e=>{try{const file=e.target.files?.[0];if(!file)return;const b=JSON.parse(await file.text());render(b);$('status').textContent='読み込み完了。端末内のJSONを表示しています。';}catch(err){$('content').innerHTML='';$('status').textContent='読み込み失敗：'+(err.message||err);}});
 </script></main></html>
