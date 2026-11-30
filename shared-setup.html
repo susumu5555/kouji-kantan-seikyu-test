@@ -27,6 +27,17 @@ details.advanced-settings{margin:14px 0 18px}details.advanced-settings>summary{c
 <div class="card"><h2>5. 現在の同期状態</h2><p>この設定ページは接続・ログイン・初回移行の準備用です。通常画面（現場登録・見積作成）へのリアルタイム同期は、アプリ本体への接続設定反映後に有効になります。</p><p class="muted">現時点で同期済みとは表示しません。既存端末のデータは移行完了・照合まで削除しないでください。</p></div>
 </details>
 <div class="card"><h2>7. 統合バックアップ・復元</h2><p class="muted">現場情報・訪問履歴・工事予定・写真PDFの実ファイル・見積履歴・請求データ・会社情報・項目設定を1つのZIPファイルにまとめて保存します。復元すると、これらすべてがバックアップ時点の内容に置き換わります。</p><p class="muted">※ZIPには現場・見積請求データと写真PDFに加え、オフライン閲覧専用の「offline-viewer.html」を同梱します。ZIPを展開し、offline-viewer.htmlを開いてdata.jsonを選ぶと閲覧できます。通常アプリで編集・同期する場合は、この画面から復元してください。</p><div class="row"><button id="combinedBackupButton" type="button">すべてまとめてバックアップ</button><button id="combinedRestoreButton" class="secondary" type="button">統合バックアップを復元</button></div><input type="file" id="combinedRestoreFile" accept=".zip,application/zip" hidden><p id="sharedToolsStatus" class="status">バックアップまたは復元を選択してください。</p><hr><p class="muted">写真PDFのクラウド保存容量の確認や、開けないPDFの検査・整理はこちらから行えます。</p><div class="row"><button id="sharedStorageButton" class="secondary" type="button">容量管理</button><button id="sharedPdfDiagnoseButton" class="secondary" type="button">写真PDFを個別診断</button><button id="sharedPdfAutoRepairButton" class="secondary" type="button">一致したPDFを自動復旧</button><button id="sharedPdfDeleteUnresolvedButton" class="secondary" type="button">判定できないテストPDFを削除</button><button id="sharedPdfCleanupButton" class="secondary" type="button">開けないPDFを検査・一括整理</button></div><div id="sharedPdfDiagnosticResults" class="status" style="display:none;margin-top:12px"></div></div>
+<div class="card" id="adminBulkClearPanel" style="display:none">
+<h2>8. 登録データ削除（管理者専用）</h2>
+<div class="warn">この操作は5人で共有するクラウド全体に反映され、元に戻せません。実行前に「すべてまとめてバックアップ」で必要なデータを保存してください。ログインアカウント・チームメンバー・会社情報・税率などの基本設定・標準工事項目は残します。</div>
+<p class="muted">削除対象：現場・訪問履歴・寸法記録・工事予定・写真PDFの登録情報・見積請求履歴・法人登録・独自工事項目・写真PDFのクラウド実ファイル。接続中端末の保存済み写真PDFも削除します。ほかの端末は、次回オンラインでアプリを開いた際に削除状態へ更新します。</p>
+<div class="row">
+ <button id="adminBulkClearPreviewButton" class="secondary" type="button">削除対象を確認</button>
+ <button id="adminBulkClearExecuteButton" type="button" disabled>登録データ・PDFを一括削除</button>
+</div>
+<div id="adminBulkClearPreview" class="status" style="margin-top:10px">削除前の確認はまだ実行していません。</div>
+<div id="adminBulkClearStatus" class="status" style="margin-top:10px">管理者権限を確認しています…</div>
+</div>
 <details class="diagnostics-settings"><summary>同期エラーが発生したとき（診断・手動再同期）</summary>
 <div class="card"><h2>6. 同期診断・手動再同期</h2><p class="muted">通常は自動同期を使用します。同期が保留された場合や、別端末への反映を確認したい場合は、ここから同期診断を開いてください。端末・クラウド間の差分確認と手動再同期を実行できます。</p><a href="./field-register.html?page=cases&amp;diagnostics=1" style="display:inline-block;text-decoration:none;border-radius:9px;padding:12px 16px;background:#1457a6;color:#fff;font-weight:700;margin-top:8px">同期診断・手動再同期を開く</a></div>
 </details>
@@ -37,7 +48,7 @@ const lockStatus=(message,error=false)=>{const e=document.getElementById('shared
 let sharedLockClient=null,sharedLockBusy=false;
 const SHARED_DEFAULT_CONFIG={url:'https://qprwvdizoforkcccpvzz.supabase.co',key:'sb_publishable_KzduNU1SPwvKWWzKT94yIg_4pQ-wzOh'};
 (async()=>{try{const saved=JSON.parse(localStorage.getItem('koujiSupabaseConfig_v1')||'null');const c=saved?.url&&saved?.key?saved:SHARED_DEFAULT_CONFIG;if(!window.supabase?.createClient)throw Error('Supabaseライブラリを読み込めません。');sharedLockClient=window.supabase.createClient(c.url,c.key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});const {data,error}=await sharedLockClient.auth.getSession();if(error)throw error;if(data.session)document.getElementById('shared-lock-email').value=data.session.user.email||'';document.getElementById('shared-lock-unlock').disabled=false;lockStatus('チームアカウントのパスワードを入力してください。')}catch(e){lockStatus(e.message||String(e),true)}})();
-document.getElementById('shared-lock-unlock').onclick=async()=>{if(sharedLockBusy||!sharedLockClient)return;sharedLockBusy=true;const b=document.getElementById('shared-lock-unlock');b.disabled=true;try{const email=document.getElementById('shared-lock-email').value.trim(),password=document.getElementById('shared-lock-password').value;if(!email||!password)throw Error('メールアドレスとパスワードを入力してください。');const {data,error}=await sharedLockClient.auth.signInWithPassword({email,password});if(error)throw error;const {data:member,error:memberError}=await sharedLockClient.from('team_members').select('user_id,display_name,role').eq('user_id',data.user.id).maybeSingle();if(memberError)throw memberError;if(!member)throw Error('このアカウントは共有メンバーに登録されていません。');document.getElementById('shared-access-lock').remove()}catch(e){lockStatus('解除できません：'+e.message,true)}finally{sharedLockBusy=false;b.disabled=false}};
+document.getElementById('shared-lock-unlock').onclick=async()=>{if(sharedLockBusy||!sharedLockClient)return;sharedLockBusy=true;const b=document.getElementById('shared-lock-unlock');b.disabled=true;try{const email=document.getElementById('shared-lock-email').value.trim(),password=document.getElementById('shared-lock-password').value;if(!email||!password)throw Error('メールアドレスとパスワードを入力してください。');const {data,error}=await sharedLockClient.auth.signInWithPassword({email,password});if(error)throw error;const {data:member,error:memberError}=await sharedLockClient.from('team_members').select('user_id,display_name,role').eq('user_id',data.user.id).maybeSingle();if(memberError)throw memberError;if(!member)throw Error('このアカウントは共有メンバーに登録されていません。');document.getElementById('shared-access-lock').remove();window.dispatchEvent(new Event('kouji-settings-unlocked'))}catch(e){lockStatus('解除できません：'+e.message,true)}finally{sharedLockBusy=false;b.disabled=false}};
 </script>
 <script>
 const sharedRestoreInput=document.getElementById('combinedRestoreFile');
@@ -242,13 +253,219 @@ function setStatus(id,msg){$(id).textContent=msg}
 function connect(){const c=cfg();if(!c){client=null;setStatus('configStatus','未設定');return false}if(!window.supabase?.createClient){setStatus('configStatus','Supabaseライブラリを読み込めません。ネット接続を確認してください。');return false}client=window.supabase.createClient(c.url,c.key,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});setStatus('configStatus','設定済み：'+c.url);return true}
 $('saveConfig').onclick=()=>{localStorage.removeItem(CONFIG_KEY);$('url').value=DEFAULT_CONFIG.url;$('key').value=DEFAULT_CONFIG.key;connect();setStatus('authStatus','全端末共通の接続先に統一しました。必要な場合は再ログインしてください。')};
 $('clearConfig').onclick=async()=>{if(!confirm('このブラウザーの旧接続設定を消去しますか？クラウドのデータは削除されません。'))return;if(client)await client.auth.signOut();localStorage.removeItem(CONFIG_KEY);client=null;session=null;$('url').value=DEFAULT_CONFIG.url;$('key').value=DEFAULT_CONFIG.key;connect();setStatus('authStatus','旧接続設定を消去しました。共通接続先で再ログインしてください。')};
-$('login').onclick=async()=>{if(!client&&!connect())return;const email=$('email').value.trim(),password=$('password').value;if(!email||!password){alert('メールアドレスとパスワードを入力してください');return}const {data,error}=await client.auth.signInWithPassword({email,password});if(error){setStatus('authStatus','ログイン失敗：'+error.message);return}session=data.session;setStatus('authStatus','ログイン中：'+data.user.email);};
+$('login').onclick=async()=>{if(!client&&!connect())return;const email=$('email').value.trim(),password=$('password').value;if(!email||!password){alert('メールアドレスとパスワードを入力してください');return}const {data,error}=await client.auth.signInWithPassword({email,password});if(error){setStatus('authStatus','ログイン失敗：'+error.message);return}session=data.session;setStatus('authStatus','ログイン中：'+data.user.email);await refreshAdminBulkClearAccess();};
 $('sendReset').onclick=async()=>{if(!client&&!connect())return;const email=$('email').value.trim();if(!email){setStatus('authStatus','先にメールアドレスを入力してください。');return}const redirectTo=location.origin+location.pathname.replace(/shared-setup\\.html$/,'set-password.html');const {error}=await client.auth.resetPasswordForEmail(email,{redirectTo});if(error){setStatus('authStatus','メール送信に失敗：'+error.message);return}setStatus('authStatus','パスワード設定用メールを送信しました。メール内のリンクを開いて新しいパスワードを設定してください。迷惑メールも確認してください。')};
 $('updatePassword').onclick=async()=>{try{if(!client&&!connect())throw Error('Supabase接続設定がありません');const {data,error:sessionError}=await client.auth.getSession();if(sessionError)throw sessionError;if(!data.session)throw Error('先にログインしてください');const p=$('newPassword').value,p2=$('confirmPassword').value;if(p.length<8)throw Error('パスワードは8文字以上にしてください');if(p!==p2)throw Error('2つのパスワードが一致しません');$('updatePassword').disabled=true;const {error}=await client.auth.updateUser({password:p});if(error)throw error;$('newPassword').value='';$('confirmPassword').value='';setStatus('passwordStatus','パスワードを設定・変更しました。次回から新しいパスワードでログインできます。')}catch(e){setStatus('passwordStatus','設定できません：'+e.message)}finally{$('updatePassword').disabled=false}};
-$('logout').onclick=async()=>{if(!client)return;const {error}=await client.auth.signOut();session=null;setStatus('authStatus',error?'ログアウト失敗：'+error.message:'ログアウトしました')};
+$('logout').onclick=async()=>{if(!client)return;const {error}=await client.auth.signOut();session=null;setStatus('authStatus',error?'ログアウト失敗：'+error.message:'ログアウトしました');if($('adminBulkClearPanel'))$('adminBulkClearPanel').style.display='none';};
 async function currentSession(){if(!client&&!connect())throw Error('接続設定がありません');const {data,error}=await client.auth.getSession();if(error)throw error;session=data.session;if(!session)throw Error('先にログインしてください');return session}
 async function cloudDoc(k){const {data,error}=await client.from('shared_documents').select('document_key,revision,updated_at,payload').eq('document_key',k).maybeSingle();if(error)throw error;return data}
 $('inspect').onclick=async()=>{try{await currentSession();const field=localStorage.getItem('genbaThreeModule_v1'),invoice=localStorage.getItem('koujiAppData');let fieldObj=null,invoiceObj=null;if(field)fieldObj=JSON.parse(field);if(invoice)invoiceObj=JSON.parse(invoice);const [fc,ic]=await Promise.all([cloudDoc('field_data'),cloudDoc('invoice_data')]);preview={field,invoice,fc,ic};const summary={local端末:{現場データ:field?{文字数:field.length,現場件数:fieldObj?.projects?.length??'形式確認要'}:'なし',見積請求データ:invoice?{文字数:invoice.length,工事項目件数:invoiceObj?.items?.length??'形式確認要',見積履歴件数:invoiceObj?.jobs?.length??'形式確認要',法人登録件数:invoiceObj?.corporations?.length??0}:'なし'},クラウド:{現場データ:fc?{revision:fc.revision,更新日時:fc.updated_at}:'未登録',見積請求データ:ic?{revision:ic.revision,更新日時:ic.updated_at}:'未登録'}};setStatus('preview',JSON.stringify(summary,null,2));const pending=(!fc&&!!field)||(!ic&&!!invoice);$('migrate').disabled=!pending;if(!pending)setStatus('migrationStatus','新たに登録できる端末データはありません。クラウドの既存データは変更しません。');else setStatus('migrationStatus','空いている保存領域だけに初回登録できます。見積請求データは工事項目と会社設定を残し、テスト履歴・法人登録を除外します。')}catch(e){preview=null;$('migrate').disabled=true;setStatus('preview','確認できません：'+e.message)}};
 $('migrate').onclick=async()=>{if(!preview)return;const btn=$('migrate');btn.disabled=true;let keepDisabled=true;try{await currentSession();const [latestField,latestInvoice]=await Promise.all([cloudDoc('field_data'),cloudDoc('invoice_data')]);if((preview.field&&latestField)||(preview.invoice&&latestInvoice)){preview=null;$('migrate').disabled=true;throw Error('確認後にクラウド側のデータが作成されました。上書き防止のため移行を中止しました。「移行前データとクラウドを確認」から再確認してください。');}const candidates=[['field_data',preview.field,latestField],['invoice_data',preview.invoice,latestInvoice]].filter(([k,raw,existing])=>!!raw&&!existing);if(!candidates.length)throw Error('移行対象がありません。');const description=candidates.map(([k,raw])=>k==='field_data'?'現場データ（'+((JSON.parse(raw)?.projects||[]).length)+'現場）':'見積請求データ（工事項目・会社設定。見積履歴・法人登録は除外）').join('\n');if(!confirm('初回移行を実行します。\n\n'+description+'\n\n事前に現場データと見積請求データのバックアップを保存済みですか？\nクラウドの空き領域だけに登録します。端末内データは削除しません。')){keepDisabled=false;return;}const results=[];for(const [k,raw] of candidates){const parsed=JSON.parse(raw);if(k==='invoice_data'){if(!Array.isArray(parsed.items)||!Array.isArray(parsed.jobs))throw Error('見積請求データの形式を確認できません。元データは変更していません。');parsed.jobs=[];parsed.corporations=[];}const {data,error}=await client.rpc('save_shared_document',{p_document_key:k,p_payload:parsed,p_expected_revision:0});if(error)throw Error(k+'の登録に失敗：'+error.message);results.push(k+' 登録済み revision '+(data?.[0]?.revision??'?'))}preview=null;setStatus('migrationStatus','初回登録結果：\n'+results.join('\n')+'\n\n端末内データは削除していません。別端末でログインし、件数・内容を照合してください。');$('migrate').disabled=true;}catch(e){setStatus('migrationStatus','移行エラー：'+e.message+'\n端末内データは保持されています。');}finally{btn.disabled=keepDisabled&&!!preview;}};
 (function init(){const c=cfg();$('url').value=c.url;$('key').value=c.key;connect();if(client){if(!localStorage.getItem(CONFIG_KEY))setStatus('configStatus','標準のSupabase接続先を使用中（必要なら「接続設定を保存」でこの端末に保存できます）。');client.auth.getSession().then(({data})=>{session=data.session;if(session)setStatus('authStatus','ログイン中：'+session.user.email)})}})();
+
+let adminBulkClearPreview=null;
+let adminBulkClearBusy=false;
+function getArrayCount(payload,key){return Array.isArray(payload?.[key])?payload[key].length:0;}
+function isBuiltinItem(item){
+ const id=String(item?.id||'');
+ return /^d\\d+$/.test(id)||/^sample_(antenna|eco)_\\d+$/.test(id);
+}
+async function listAllFieldPdfObjects(storage){
+ const objects=[],visited=new Set();
+ async function walk(prefix){
+  if(visited.has(prefix))return;
+  visited.add(prefix);
+  let offset=0;
+  while(true){
+   const {data,error}=await storage.from('field-pdfs').list(prefix,{limit:1000,offset,sortBy:{column:'name',order:'asc'}});
+   if(error)throw new Error('写真PDF一覧を取得できません：'+error.message);
+   const entries=Array.isArray(data)?data:[];
+   for(const entry of entries){
+    const path=prefix?prefix+'/'+entry.name:entry.name;
+    if(entry.id===null)await walk(path);
+    else objects.push({path,size:Number(entry.metadata?.size??entry.metadata?.contentLength??0)});
+   }
+   if(entries.length<1000)break;
+   offset+=entries.length;
+  }
+ }
+ await walk('');
+ if(objects.length>200000)throw new Error('写真PDFが20万件を超えているため、アプリから一括削除できません。SupabaseのS3互換接続など、別の一括整理手段が必要です。登録データはまだ削除していません。');
+ return objects;
+}
+async function refreshAdminBulkClearAccess(){
+ const panel=$('adminBulkClearPanel');
+ if(!panel)return false;
+ try{
+  await currentSession();
+  const {data:authData,error:authError}=await client.auth.getUser();
+  if(authError)throw authError;
+  if(!authData?.user)throw Error('ログイン状態を確認できません。');
+  const {data:member,error}=await client.from('team_members').select('user_id,display_name,role').eq('user_id',authData.user.id).maybeSingle();
+  if(error)throw error;
+  if(member?.role!=='admin'){
+   panel.style.display='none';
+   $('adminBulkClearStatus').textContent='この操作は管理者アカウントのみ実行できます。';
+   return false;
+  }
+  panel.style.display='block';
+  $('adminBulkClearStatus').textContent='管理者権限を確認しました。削除対象を確認してから実行してください。';
+  return true;
+ }catch(error){
+  panel.style.display='none';
+  return false;
+ }
+}
+async function readAdminBulkClearPreview(){
+ await currentSession();
+ const {data:authData,error:authError}=await client.auth.getUser();
+ if(authError)throw authError;
+ if(!authData?.user)throw Error('ログイン状態を確認できません。');
+ const {data:member,error:memberError}=await client.from('team_members').select('role').eq('user_id',authData.user.id).maybeSingle();
+ if(memberError)throw memberError;
+ if(member?.role!=='admin')throw Error('管理者アカウントでログインしてください。');
+ const [field,invoice,pdfs]=await Promise.all([
+  cloudDoc('field_data'),cloudDoc('invoice_data'),listAllFieldPdfObjects(client.storage)
+ ]);
+ if(!field?.payload||!invoice?.payload)throw Error('共有データがそろっていないため、削除を中止しました。');
+ const f=field.payload,i=invoice.payload,items=Array.isArray(i.items)?i.items:[];
+ return {
+  fieldRevision:field.revision,invoiceRevision:invoice.revision,
+  projects:getArrayCount(f,'projects'),visits:getArrayCount(f,'visits'),
+  dimensions:getArrayCount(f,'dimensions'),schedules:getArrayCount(f,'schedules'),
+  pdfRecords:getArrayCount(f,'pdfs'),invoiceJobs:getArrayCount(i,'jobs'),
+  corporations:getArrayCount(i,'corporations'),
+  customItems:items.filter(x=>!isBuiltinItem(x)).length,
+  preservedBuiltinItems:items.filter(isBuiltinItem).length,
+  cloudPdfFiles:pdfs.length,cloudPdfBytes:pdfs.reduce((n,x)=>n+(Number.isFinite(x.size)?x.size:0),0),
+  cloudPdfPaths:pdfs.map(x=>x.path)
+ };
+}
+function formatAdminBulkClearPreview(x){
+ return [
+  '【削除対象の確認】',
+  '現場：'+x.projects+'件',
+  '訪問履歴：'+x.visits+'件',
+  '寸法記録：'+x.dimensions+'件',
+  '工事予定：'+x.schedules+'件',
+  '写真PDFの登録情報：'+x.pdfRecords+'件',
+  '見積・請求履歴：'+x.invoiceJobs+'件',
+  '法人登録：'+x.corporations+'件',
+  '独自工事項目：'+x.customItems+'件',
+  'クラウド写真PDF実ファイル：'+x.cloudPdfFiles+'件（'+x.cloudPdfBytes.toLocaleString('ja-JP')+' bytes）',
+  '',
+  '残すもの：ログインアカウント／チームメンバー／会社情報・税率などの基本設定／標準工事項目 '+x.preservedBuiltinItems+'件',
+  '確認したクラウドrevision：現場 '+x.fieldRevision+'／見積請求 '+x.invoiceRevision
+ ].join('\\n');
+}
+async function clearCurrentBrowserRegisteredCopies(){
+ const remove=[];
+ for(let i=0;i<localStorage.length;i++){
+  const k=localStorage.key(i);
+  if(!k)continue;
+  if(k==='genbaThreeModule_v1'||k==='koujiAppData'||
+     k==='koujiFieldRestoreEpoch_v1'||k==='koujiInvoiceRestoreEpoch_v1'||
+     k==='koujiFieldCloudRevision_v1'||k==='koujiInvoiceCloudRevision_v1'||
+     k==='koujiInvoiceCloudBase_v1'||
+     k==='koujiFieldData_preCloud_v1'||k==='koujiAppData_preCloud_v1'||
+     k.startsWith('koujiFieldData_revisionConflict_')||
+     k.startsWith('koujiAppData_revisionConflictBackup_v1_')||
+     k==='koujiFieldCloudPending_v1'||k==='koujiFieldCloudBase_v1'||
+     k==='koujiFieldFirstSyncOk_v1')remove.push(k);
+ }
+ remove.forEach(k=>localStorage.removeItem(k));
+ try{
+  const db=await new Promise((resolve,reject)=>{
+   const req=indexedDB.open('genbaProjectPdfs',1);
+   req.onupgradeneeded=()=>{if(!req.result.objectStoreNames.contains('pdfs'))req.result.createObjectStore('pdfs',{keyPath:'id'});};
+   req.onsuccess=()=>resolve(req.result);
+   req.onerror=()=>reject(req.error||new Error('端末PDFデータベースを開けません'));
+  });
+  await new Promise((resolve,reject)=>{
+   const tx=db.transaction('pdfs','readwrite');
+   tx.objectStore('pdfs').clear();
+   tx.oncomplete=resolve;
+   tx.onerror=()=>reject(tx.error||new Error('端末PDFを削除できません'));
+   tx.onabort=()=>reject(tx.error||new Error('端末PDFの削除が中断されました'));
+  });
+  db.close();
+ }catch(error){
+  throw new Error('クラウド削除後、接続中端末のPDF整理に失敗しました：'+(error.message||error));
+ }
+}
+$('adminBulkClearPreviewButton').onclick=async()=>{
+ const b=$('adminBulkClearPreviewButton');
+ if(adminBulkClearBusy)return;
+ adminBulkClearBusy=true;b.disabled=true;$('adminBulkClearExecuteButton').disabled=true;
+ $('adminBulkClearStatus').textContent='削除対象を確認しています。データの変更・削除は行いません…';
+ try{
+  if(!await refreshAdminBulkClearAccess())throw Error('管理者権限を確認できません。');
+  adminBulkClearPreview=await readAdminBulkClearPreview();
+  $('adminBulkClearPreview').textContent=formatAdminBulkClearPreview(adminBulkClearPreview);
+  $('adminBulkClearExecuteButton').disabled=false;
+  $('adminBulkClearStatus').textContent='確認完了。内容を確認し、必要なバックアップを保存してから実行してください。';
+ }catch(error){
+  adminBulkClearPreview=null;
+  $('adminBulkClearPreview').textContent='削除対象を確認できません：'+(error.message||error);
+  $('adminBulkClearStatus').textContent='削除は実行していません。';
+ }finally{
+  adminBulkClearBusy=false;b.disabled=false;
+ }
+};
+$('adminBulkClearExecuteButton').onclick=async()=>{
+ const b=$('adminBulkClearExecuteButton');
+ if(adminBulkClearBusy||!adminBulkClearPreview)return;
+ adminBulkClearBusy=true;b.disabled=true;$('adminBulkClearPreviewButton').disabled=true;
+ let dbResetDone=false,deletedFiles=0,totalFiles=0;
+ try{
+  if(!await refreshAdminBulkClearAccess())throw Error('管理者権限を確認できません。');
+  // Re-read counts and object paths immediately before the irreversible action.
+  const fresh=await readAdminBulkClearPreview();
+  $('adminBulkClearPreview').textContent=formatAdminBulkClearPreview(fresh);
+  const typed=prompt(
+   '【取り消せない一括削除】\\n'+formatAdminBulkClearPreview(fresh)+
+   '\\n\\nバックアップを保存済みで、上記データをすべて削除する場合は「削除」と入力してください。'
+  );
+  if(typed!=='削除'){
+   $('adminBulkClearStatus').textContent='確認語が一致しないため、削除を中止しました。';
+   return;
+  }
+  if(!confirm('本当に削除しますか？5人の共有クラウドと写真PDFを消去します。この操作は元に戻せません。')){
+   $('adminBulkClearStatus').textContent='キャンセルしました。データは変更していません。';
+   return;
+  }
+  $('adminBulkClearStatus').textContent='管理者権限をサーバーで再確認し、登録データを初期化しています…';
+  const {data,error}=await client.rpc('admin_clear_registered_data');
+  if(error)throw error;
+  if(!data?.reset_epoch)throw Error('サーバーから初期化完了の識別情報が返りませんでした。');
+  dbResetDone=true;
+
+  $('adminBulkClearStatus').textContent='クラウドの写真PDF実ファイルを削除しています…';
+  const paths=fresh.cloudPdfPaths;
+  totalFiles=paths.length;
+  for(let i=0;i<paths.length;i+=1000){
+   const batch=paths.slice(i,i+1000);
+   if(!batch.length)continue;
+   const {error:removeError}=await client.storage.from('field-pdfs').remove(batch);
+   if(removeError)throw new Error('写真PDF '+(deletedFiles+1)+'件目以降の削除に失敗しました：'+removeError.message);
+   deletedFiles+=batch.length;
+   $('adminBulkClearStatus').textContent='写真PDFを削除しています… '+deletedFiles+' / '+totalFiles+'件';
+  }
+  await clearCurrentBrowserRegisteredCopies();
+  adminBulkClearPreview=null;
+  $('adminBulkClearPreview').textContent='一括削除が完了しました。ほかの端末は次回オンラインでアプリを開くと削除状態が反映されます。';
+  $('adminBulkClearStatus').textContent='完了：登録データを初期化し、クラウド写真PDF '+deletedFiles+'件と接続中端末の保存済み写真PDFを削除しました。';
+  $('adminBulkClearExecuteButton').disabled=true;
+ }catch(error){
+  const suffix=dbResetDone
+   ?'登録データの初期化は完了しています。写真PDFの残りは、再度「削除対象を確認」して実行できます。'
+   :'登録データは変更されていません。';
+  $('adminBulkClearStatus').textContent='処理を完了できませんでした：'+(error.message||error)+'\\n'+suffix+'\\nクラウドPDF削除済み '+deletedFiles+' / '+totalFiles+'件';
+  adminBulkClearPreview=null;$('adminBulkClearExecuteButton').disabled=true;
+ }finally{
+  adminBulkClearBusy=false;$('adminBulkClearPreviewButton').disabled=false;
+ }
+};
+window.refreshAdminBulkClearAccess=refreshAdminBulkClearAccess;
+window.addEventListener('kouji-settings-unlocked',()=>refreshAdminBulkClearAccess());
 </script></body></html>
