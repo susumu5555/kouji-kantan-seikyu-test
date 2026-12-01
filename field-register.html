@@ -354,7 +354,7 @@ body:has(#schedule:not(.hidden)) header .header-inner{max-width:none}
 .project-card-status-actions .danger{margin-top:0!important}
 </style></head>
 <body>
-<header><div class="header-inner"><h1>工事管理アプリ</h1><div class="header-actions"><span class="build-version">開発版 v274</span><a class="home-button" href="./" aria-label="ホームに戻る">← ホームに戻る</a></div></div></header>
+<header><div class="header-inner"><h1>工事管理アプリ</h1><div class="header-actions"><span class="build-version">開発版 v275</span><a class="home-button" href="./" aria-label="ホームに戻る">← ホームに戻る</a></div></div></header>
 <main>
 <section id="syncDiagnostics" class="panel hidden" style="border-color:#8aa9bf;background:#f8fbfd"><h2>同期診断</h2><div id="syncDiagnosticsContent" class="small">クラウド情報を確認しています…</div><div class="actions" style="margin-top:12px"><button type="button" class="secondary" id="manualFieldSyncButton">今すぐクラウド同期</button><button type="button" class="secondary" id="compareFieldDataButton" style="margin-left:8px">端末・クラウドの差分を確認</button><button type="button" class="secondary" id="adoptCloudDatesButton" style="margin-left:8px">クラウドの日付を採用して競合解消</button><button type="button" class="secondary" id="browserCompatibilityButton">この端末・ブラウザを検査</button></div><div id="browserCompatibilityResult" class="small" style="margin-top:12px;white-space:pre-wrap"></div><div id="fieldCompareResult" class="small" style="margin-top:12px;white-space:pre-wrap"></div></section>
 <section id="register" class="page hidden">
@@ -2166,6 +2166,7 @@ function render(){const title=document.getElementById('casesTitle');if(title)tit
 
 const PHOTO_MAKER_ORIGIN='https://susumu5555.github.io';
 const PHOTO_MAKER_URL=PHOTO_MAKER_ORIGIN+'/photo-pdf-app/';
+const PHOTO_MAKER_BUILD='1.21';
 let pdfDbPromise;
 function openPdfDb(){
  if(pdfDbPromise)return pdfDbPromise;
@@ -2278,7 +2279,7 @@ window.openProjectPhotoMaker=(category)=>{
  if(!p){alert('先に対象現場を選択してください。');return;}
  if(!['report','support'].includes(category))return;
  const u=new URL(PHOTO_MAKER_URL);
- u.searchParams.set('projectId',p.id);u.searchParams.set('projectName',p.name);u.searchParams.set('pdfCategory',category);
+ u.searchParams.set('projectId',p.id);u.searchParams.set('projectName',p.name);u.searchParams.set('pdfCategory',category);u.searchParams.set('storageMode','test');u.searchParams.set('makerBuild',PHOTO_MAKER_BUILD);
  const returnUrl=new URL(location.href);returnUrl.search='';returnUrl.searchParams.set('page','ledger');returnUrl.searchParams.set('projectId',p.id);
  u.searchParams.set('returnUrl',returnUrl.toString());
  location.href=u.toString();
