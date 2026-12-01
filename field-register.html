@@ -354,7 +354,7 @@ body:has(#schedule:not(.hidden)) header .header-inner{max-width:none}
 .project-card-status-actions .danger{margin-top:0!important}
 </style></head>
 <body>
-<header><div class="header-inner"><h1>工事管理アプリ</h1><div class="header-actions"><span class="build-version">開発版 v275</span><a class="home-button" href="./" aria-label="ホームに戻る">← ホームに戻る</a></div></div></header>
+<header><div class="header-inner"><h1>工事管理アプリ</h1><div class="header-actions"><span class="build-version">開発版 v276</span><a class="home-button" href="./" aria-label="ホームに戻る">← ホームに戻る</a></div></div></header>
 <main>
 <section id="syncDiagnostics" class="panel hidden" style="border-color:#8aa9bf;background:#f8fbfd"><h2>同期診断</h2><div id="syncDiagnosticsContent" class="small">クラウド情報を確認しています…</div><div class="actions" style="margin-top:12px"><button type="button" class="secondary" id="manualFieldSyncButton">今すぐクラウド同期</button><button type="button" class="secondary" id="compareFieldDataButton" style="margin-left:8px">端末・クラウドの差分を確認</button><button type="button" class="secondary" id="adoptCloudDatesButton" style="margin-left:8px">クラウドの日付を採用して競合解消</button><button type="button" class="secondary" id="browserCompatibilityButton">この端末・ブラウザを検査</button></div><div id="browserCompatibilityResult" class="small" style="margin-top:12px;white-space:pre-wrap"></div><div id="fieldCompareResult" class="small" style="margin-top:12px;white-space:pre-wrap"></div></section>
 <section id="register" class="page hidden">
@@ -893,10 +893,13 @@ async function syncFieldCloud(reason='同期'){
  }catch(err){console.error('Field cloud sync failed',err);updateFieldSyncState('同期失敗・端末データ保持中：'+(err.message||err));scheduleFieldCloudRetry();}
  finally{fieldSyncInProgress=false;}
 }
-const save=async()=>{
+const save=async({requireCloud=false}={})=>{
  const snapshot=JSON.stringify(db);
  localStorage.setItem(key,snapshot);
- if(!fieldCloudReady)return;
+ if(!fieldCloudReady){
+  if(requireCloud)throw Error('端末には保存しましたが、クラウド同期の準備ができていません。未同期状態を保持しています。');
+  return {localSaved:true,cloudSaved:false};
+ }
  if(localStorage.getItem(FIELD_PENDING_KEY)!=='1'){
   localStorage.setItem(FIELD_BASE_KEY,JSON.stringify(fieldCloudBaseData||db));
   localStorage.removeItem(FIELD_FIRST_SYNC_OK_KEY);
@@ -908,7 +911,11 @@ const save=async()=>{
  let wait=0;
  while(fieldSyncInProgress&&wait<300){await new Promise(resolve=>setTimeout(resolve,100));wait++;}
  if(!fieldSyncInProgress)await syncFieldCloud('保存操作からの即時同期');
- if(localStorage.getItem(FIELD_PENDING_KEY)==='1')scheduleFieldCloudRetry();
+ if(localStorage.getItem(FIELD_PENDING_KEY)==='1'){
+  scheduleFieldCloudRetry();
+  if(requireCloud)throw Error('端末には保存しましたが、クラウド同期の完了を確認できません。未同期データは保持し、自動再試行します。');
+ }
+ return {localSaved:true,cloudSaved:localStorage.getItem(FIELD_PENDING_KEY)!=='1'};
 };
 async function initializeFieldCloud(){
  if(!window.KoujiCloudReady)throw Error('共有ログイン機能を読み込めません。再読み込みしてください');
@@ -2289,37 +2296,45 @@ async function processPhotoPdfReturn(){
  const raw=localStorage.getItem('genbaPhotoPdfReturn_v1');
  if(!raw)return;
  let handoff;
- try{handoff=JSON.parse(raw)}catch(e){localStorage.removeItem('genbaPhotoPdfReturn_v1');return}
+ try{handoff=JSON.parse(raw)}catch(e){$('pdfSaveStatus').textContent='写真PDFの受け渡し情報が壊れています。PDF実体は削除せず保持しています。';return;}
  const project=db.projects.find(p=>p.id===handoff.projectId);
- if(!project){$('pdfSaveStatus').textContent='保存先の現場が見つかりません。PDFデータは端末内に保持されています。';return}
+ if(!project){$('pdfSaveStatus').textContent='保存先の現場が見つかりません。PDFデータと受け渡し情報は保持しています。';return;}
  try{
   const record=await getPdfRecord(handoff.recordId);
   if(!record?.blob)throw Error('作成したPDFデータを端末内で確認できません');
+  db.pdfs=db.pdfs||[];
+  let meta=db.pdfs.find(x=>x.id===record.id);
+  const cloud=window.KoujiCloud;
   let cloudSaved=false,cloudWarning='';
-  if(!(db.pdfs||[]).some(x=>x.id===record.id)){
-   let storagePath=null;
-   const cloud=window.KoujiCloud;
-   if(cloud?.ready){
-    storagePath=cloud.user.id+'/'+record.projectId+'/'+record.id+'.pdf';
+  if(cloud?.ready){
+   if(!meta?.storagePath){
+    const storagePath=cloud.user.id+'/'+record.projectId+'/'+record.id+'.pdf';
     const {error:uploadError}=await cloud.client.storage.from('field-pdfs').upload(storagePath,record.blob,{contentType:'application/pdf',upsert:true});
-    if(uploadError){cloudWarning='（クラウド保存は未完了：'+uploadError.message+'）';storagePath=null;}
-    else cloudSaved=true;
-   }else{
-    cloudWarning='（クラウド未接続のため、この端末内に保存）';
+    if(uploadError)throw Error('PDF本体のクラウド保存に失敗しました。端末内PDFと受け渡し情報は保持しています：'+uploadError.message);
+    if(meta)meta.storagePath=storagePath;
+    cloudSaved=true;
+   }else cloudSaved=true;
+   if(!meta){
+    meta={id:record.id,projectId:record.projectId,category:['report','support'].includes(handoff.category)?handoff.category:'unclassified',fileName:record.fileName,createdAt:record.createdAt,size:record.size,sizeLabel:record.sizeLabel,storagePath:cloud.user.id+'/'+record.projectId+'/'+record.id+'.pdf'};
+    db.pdfs.push(meta);
    }
-   db.pdfs=db.pdfs||[];
-   db.pdfs.push({id:record.id,projectId:record.projectId,category:['report','support'].includes(handoff.category)?handoff.category:'unclassified',fileName:record.fileName,createdAt:record.createdAt,size:record.size,sizeLabel:record.sizeLabel,storagePath});
-   await save();
+   await save({requireCloud:true});
+   localStorage.removeItem('genbaPhotoPdfReturn_v1');
+   $('pdfSaveStatus').textContent='写真PDF本体と保存済み一覧情報のクラウド保存を確認しました。';
   }else{
-   cloudSaved=!!db.pdfs.find(x=>x.id===record.id)?.storagePath;
+   if(!meta){
+    meta={id:record.id,projectId:record.projectId,category:['report','support'].includes(handoff.category)?handoff.category:'unclassified',fileName:record.fileName,createdAt:record.createdAt,size:record.size,sizeLabel:record.sizeLabel,storagePath:null};
+    db.pdfs.push(meta);
+   }
+   await save();
+   cloudWarning='端末内には保存しました。クラウド接続後に再度この画面を開くと、未完了のクラウド保存を再試行します。';
+   $('pdfSaveStatus').textContent='写真PDFを端末内に保存しました。'+cloudWarning;
   }
-  localStorage.removeItem('genbaPhotoPdfReturn_v1');
   $('dProject').value=record.projectId;
   render();
-  $('pdfSaveStatus').textContent='写真PDFを保存済み一覧に登録しました。下の「保存済み写真PDF」から確認できます。'+(cloudSaved?'（クラウド保存済み）':cloudWarning||'（端末内保存）');
   $('projectPdfList').scrollIntoView({behavior:'smooth',block:'start'});
  }catch(e){
-  $('pdfSaveStatus').textContent='写真PDFの一覧登録に失敗しました。PDFデータは端末内に保持されています。'+(e.message||'');
+  $('pdfSaveStatus').textContent='写真PDFの保存完了を確認できません。PDF本体と受け渡し情報は削除せず保持しています。'+(e.message||'');
   console.error('Photo PDF return failed',e);
  }
 }
